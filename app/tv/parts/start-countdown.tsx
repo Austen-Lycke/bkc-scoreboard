@@ -4,6 +4,7 @@ import type { LiveRecord } from "@/lib/offline/db";
 import type { Heat } from "@/lib/scoring";
 import { playGo, playTick } from "@/components/sound";
 import { useNowUntil } from "@/components/use-now";
+import { Motion } from "./motion";
 
 /** How long "Start!" stays up after the countdown. */
 const GO_MS = 1300;
@@ -33,12 +34,14 @@ export function StartCountdown({ state, live, heat }: { state: CompetitionState;
 
   return (
     <div role="timer" aria-label="Aftellen" aria-live="assertive" className="absolute inset-0 z-10 grid place-items-center bg-ink/95">
+      {/* A ring that fills each second around 3, 2 and 1, then bursts open on "Start!". */}
+      <Motion key={next!.at} piece="countdown" startAt={next!.at - START_COUNTDOWN_SECONDS * 1000} className="absolute inset-0" />
       {shown !== "go" && next!.lead > START_COUNTDOWN_SECONDS && (
-        <span className="absolute inset-x-0 top-24 text-center text-[4.5rem] font-semibold leading-none text-white">Herstel · reeks {next!.series} start over</span>
+        <span className="absolute inset-x-0 top-16 text-center text-[4.5rem] font-semibold leading-none text-white">Herstel · reeks {next!.series} start over</span>
       )}
       <span
         key={shown}
-        className={`animate-count-pop font-bold leading-[0.8] text-yellow tabular-nums motion-reduce:animate-none ${
+        className={`relative animate-count-pop font-bold leading-[0.8] text-yellow tabular-nums motion-reduce:animate-none ${
           shown === "go" ? "text-[18rem] tracking-[-0.04em]" : "text-[32rem] tracking-[-0.05em]"
         }`}
       >

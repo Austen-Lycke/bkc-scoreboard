@@ -24,6 +24,7 @@ import { HeatProgress } from "@/components/heat-progress";
 import { CLUB_TIME_ZONE } from "@/components/public/format";
 import { Centered, Stage, TopBar } from "./parts/frame";
 import { firstUpOf, LiveHeat, LiveLine } from "./parts/heat";
+import { usePreloadMotion } from "./parts/motion";
 import { Pause, Warmup } from "./parts/pause";
 import { Podium } from "./parts/podium";
 import { ShootoffLive, ShootoffWaiting } from "./parts/shootoff";
@@ -35,6 +36,7 @@ export function TvApp() {
   const active = useLiveQuery(() => getMeta(ACTIVE_COMPETITION_KEY), []);
   const competitionId = fromUrl ?? active ?? null;
   const local = useLocalCompetition(competitionId);
+  usePreloadMotion();
 
   return (
     <Stage>
@@ -44,6 +46,7 @@ export function TvApp() {
         <>
           <TopBar name="" />
           <Centered
+            mark
             title="BKC Wedstrijden"
             sub={local === null || (fromUrl === null && active === undefined) ? "Open het TV-scherm vanuit de wedstrijdleiding op dit toestel." : ""}
           />
@@ -91,7 +94,7 @@ function Screen({ state, live }: { state: CompetitionState; live: LiveRecord | u
     case "prepared": {
       const n = [...state.entries.values()].filter((e) => !e.withdrawn).length;
       const sub = [welcomeDate(comp.date), comp.location, n > 0 ? `${n} schutters ingeschreven` : null].filter(Boolean).join(" · ");
-      body = <Centered kicker="Welkom" title={comp.name} sub={sub} first={n > 0 ? firstUp : null} />;
+      body = <Centered mark kicker="Welkom" title={comp.name} sub={sub} first={n > 0 ? firstUp : null} />;
       break;
     }
     case "warmup":

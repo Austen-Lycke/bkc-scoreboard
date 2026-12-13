@@ -79,6 +79,42 @@
   --radius-row: 0.875rem;
   /* The TV's 3-2-1: each number springs in. */
   --animate-count-pop: count-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  /* The TV's pause sting (parts/timer): the words appear while the yellow band covers them; the delay is set inline. */
+  --animate-sting-reveal: sting-reveal 0.1s both;
+  /* The TV's podium (parts/podium): third, second, then the winner, who lands bigger. Delays inline. */
+  --animate-podium-in: podium-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  --animate-podium-win: podium-win 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+}
+
+@keyframes podium-in {
+  from {
+    opacity: 0;
+    transform: translateY(2.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes podium-win {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sting-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes count-pop {

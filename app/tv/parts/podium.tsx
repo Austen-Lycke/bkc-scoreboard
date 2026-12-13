@@ -1,11 +1,18 @@
+import { useState } from "react";
 import { groupsInShootingOrder, standingsFor, tvName, type CompetitionState } from "@/lib/competition";
 import { Leader, Marquee, NARROW } from "./frame";
+import { Motion } from "./motion";
+
+/** When each place comes in after the podium appears (ms): third, second, then the winner with the confetti. */
+const REVEAL_MS: Record<number, number> = { 3: 600, 2: 1700, 1: 3000 };
 
 /**
  * The top three of every group, 1-2-3 with their totals: the podium after a knockout final, or the
  * final standings of a club day. More than three groups (the five ranks) go on two rows, a size smaller.
+ * The places come in from third to first, every group at once, and confetti falls with the winners.
  */
 export function Podium({ state, kicker, title = "Podium" }: { state: CompetitionState; kicker: string; title?: string }) {
+  const [shownAt] = useState(() => Date.now());
   const groups = groupsInShootingOrder(state)
     .map((g) => ({ g, top: standingsFor(state, g.code).rows.filter((r) => r.position !== null && r.position <= 3) }))
     .filter((x) => x.top.length > 0);
@@ -22,7 +29,13 @@ export function Podium({ state, kicker, title = "Podium" }: { state: Competition
             {/* Shared places can make it more than three: then the names move by, a row at a time. */}
             <Marquee className="flex flex-1 flex-col justify-center" gap={many ? "gap-3" : "gap-7"}>
               {top.map((r) => (
-                <div key={r.entryId} className={`flex items-baseline ${many ? "gap-4" : "gap-6"}`}>
+                <div
+                  key={r.entryId}
+                  style={{ animationDelay: `${REVEAL_MS[r.position!] ?? 0}ms` }}
+                  className={`flex origin-left items-baseline motion-reduce:animate-none ${r.position === 1 ? "animate-podium-win" : "animate-podium-in"} ${
+                    many ? "gap-4" : "gap-6"
+                  }`}
+                >
                   <span
                     className={`flex-none font-semibold leading-none text-white/60 tabular-nums ${
                       many ? `w-[3.25rem] ${r.position === 1 ? "text-[4rem]" : "text-[2.75rem]"}` : `w-[5.5rem] ${r.position === 1 ? "text-[7rem]" : "text-[4.5rem]"}`
@@ -47,6 +60,7 @@ export function Podium({ state, kicker, title = "Podium" }: { state: Competition
           </section>
         ))}
       </div>
+      <Motion piece="podium" startAt={shownAt + REVEAL_MS[1]} className="absolute inset-0 z-10" />
     </div>
   );
 }

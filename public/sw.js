@@ -2,6 +2,7 @@
  * BKC service worker: keeps the operator app and the TV screen available without internet.
  * - /_next/static/* (hashed, immutable): cache first.
  * - The operator and TV pages: network first, falling back to the cached copy when offline.
+ * - The TV's motion pieces (/motion/*.json, see app/tv/parts/motion.tsx): cache first, fetched ahead.
  * Data never goes through here: it lives in IndexedDB on the device.
  */
 // Set per deploy by the registration (`/sw.js?v=<commit>`), so each deploy gets fresh caches.
@@ -9,6 +10,8 @@ const VERSION = `bkc-${new URL(self.location.href).searchParams.get("v") ?? "v1"
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const SHELL_PAGES = ["/operator/live", "/tv"];
+// Keep in step with MOTION_PIECES in app/tv/parts/motion.tsx. A new deploy (new VERSION) fetches them fresh.
+const MOTION = ["countdown", "pause", "podium", "logo"].map((p) => `/motion/${p}.json`);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -40,6 +43,7 @@ async function warm() {
     await shell.put(page, res);
     for (const match of html.matchAll(/\/_next\/static\/[^"'\s)\\]+/g)) assets.add(match[0]);
   }
+  for (const url of MOTION) assets.add(url);
   await Promise.all(
     [...assets].map(async (url) => {
       if (await statics.match(url)) return;
@@ -66,7 +70,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/_next/static/")) {
+  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/motion/")) {
     event.respondWith(cacheFirst(req));
   } else if (req.mode === "navigate" && SHELL_PAGES.includes(url.pathname)) {
     event.respondWith(networkFirst(req, url.pathname));

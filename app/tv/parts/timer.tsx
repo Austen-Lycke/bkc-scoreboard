@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { heatKey, secondsAfterPause, timerStep, type CompetitionState, type TimerStep } from "@/lib/competition";
 import type { LiveRecord } from "@/lib/offline/db";
 import type { Heat } from "@/lib/scoring";
 import { formatClock, useNow } from "@/components/use-now";
 import { playSeriesEnd } from "@/components/sound";
 import { COND, slantLeft } from "./frame";
+import { Motion } from "./motion";
 
 /**
  * The series countdown of the WSA board: a yellow box with a slanted left edge, the series (or the
@@ -93,12 +94,31 @@ export function SeriesPaused({ state, live, heat }: { state: CompetitionState; l
   if (!heat || !timing || !timer?.pausedAt) return null;
   const step = timerStep(timing, heat.phases.length, timer, 0);
   if (step.kind !== "paused") return null;
+  const left = `${heat.phases.length > 1 ? `Reeks ${step.series} · ` : ""}nog ${formatClock(step.left)}`;
+  return <PausedOverlay key={timer.pausedAt} pausedAt={Date.parse(timer.pausedAt)} left={left} />;
+}
+
+/** The sting's moment the yellow band covers the words (ms after the pause): they appear then. */
+const STING_COVER_MS = 280;
+
+function PausedOverlay({ pausedAt, left }: { pausedAt: number; left: string }) {
+  // On the sting's clock, not from when the TV saw the pause: it hears of it a moment later.
+  const [reveal] = useState(() => ({ animationDelay: `${pausedAt + STING_COVER_MS - Date.now()}ms` }));
+  // The sting's pause bars land in the empty space above the word; with reduced motion they are plain HTML.
   return (
-    <div role="status" aria-label="Gepauzeerd" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-12 bg-ink/95">
-      <span className="text-[14rem] font-bold leading-[0.9] tracking-[-0.04em] text-yellow">Gepauzeerd</span>
-      <span className="text-[5rem] font-semibold leading-none text-white tabular-nums">
-        {heat.phases.length > 1 ? `Reeks ${step.series} · ` : ""}nog {formatClock(step.left)}
+    <div role="status" aria-label="Gepauzeerd" className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-ink/95">
+      <span aria-hidden className="flex h-[10.625rem] gap-[2.375rem]">
+        <span className="hidden w-[3.625rem] rounded-[0.875rem] bg-yellow motion-reduce:block" />
+        <span className="hidden w-[3.625rem] rounded-[0.875rem] bg-yellow motion-reduce:block" />
       </span>
+      <span style={reveal} className="mt-[3.4375rem] animate-sting-reveal text-[14rem] font-bold leading-[0.9] tracking-[-0.04em] text-yellow motion-reduce:animate-none">
+        Gepauzeerd
+      </span>
+      <span style={reveal} className="mt-[3.625rem] animate-sting-reveal text-[5rem] font-semibold leading-none text-white tabular-nums motion-reduce:animate-none">
+        {left}
+      </span>
+      {/* On top: the yellow band sweeps over the words as they appear, then the bars spring in. */}
+      <Motion piece="pause" startAt={pausedAt} className="absolute inset-0" />
     </div>
   );
 }

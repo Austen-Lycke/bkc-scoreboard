@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useClubClock } from "@/components/use-now";
 import { useSoundUnlocked, useTvSoundBeacon } from "@/components/sound";
+import { Motion } from "./motion";
 
 /** The canvas in rem: 1920×1080 at the default 16px root size. */
 const W = 120;
@@ -225,12 +226,31 @@ export function FirstUpBar({ first, label = "Als eerste" }: { first: FirstUp; la
   );
 }
 
+/**
+ * The BKC mark of the waiting screens: the letters, and beside them a stone that knocks a plate down,
+ * which then swings back up, on a loop (the "logo" motion piece). With reduced motion the plate just stands.
+ */
+export function LogoLoop() {
+  return (
+    <div className="flex items-end">
+      <span className="text-[7rem] font-bold leading-[0.8] tracking-[0.2em]">BKC</span>
+      {/* The piece is 960×480 (here 1 rem = 30 of its px): the bottom of the plate's base is 62 px above its foot. */}
+      <div className="relative -mb-[2.0625rem] h-[16rem] w-[32rem]">
+        <Motion piece="logo" startAt={0} loop className="absolute inset-0" />
+        <span aria-hidden className="absolute bottom-[2.0625rem] left-[25.625rem] hidden h-[0.625rem] w-[5.625rem] -translate-x-1/2 rounded-full bg-ink motion-reduce:block" />
+        <span aria-hidden className="absolute bottom-[2.625rem] left-[25.625rem] hidden h-[5rem] w-[4rem] -translate-x-1/2 rounded-[0.375rem] bg-ink motion-reduce:block" />
+      </div>
+    </div>
+  );
+}
+
 export function Centered({
   kicker,
   title,
   sub,
   first,
   label,
+  mark = false,
 }: {
   kicker?: string;
   title: string;
@@ -238,11 +258,18 @@ export function Centered({
   first?: FirstUp | null;
   /** What the bar with `first` says: "Als eerste", unless given. */
   label?: string;
+  /** The BKC mark with its loop above it all: for the screens that wait for the day to start. */
+  mark?: boolean;
 }) {
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col justify-center gap-7 px-5">
-        {kicker && <span className="self-start rounded-full bg-yellow px-[1.625rem] py-2 text-[2.125rem] font-bold">{kicker}</span>}
+        {mark && (
+          <div className="mb-6">
+            <LogoLoop />
+          </div>
+        )}
+        {kicker &&<span className="self-start rounded-full bg-yellow px-[1.625rem] py-2 text-[2.125rem] font-bold">{kicker}</span>}
         <span className="text-balance text-[10.625rem] font-semibold leading-[0.95] tracking-[-0.04em] tabular-nums">{title}</span>
         {sub && <span className="max-w-[87.5rem] text-pretty text-[2.75rem] text-muted">{sub}</span>}
       </div>
