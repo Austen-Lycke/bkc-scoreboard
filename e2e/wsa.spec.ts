@@ -13,25 +13,31 @@ function watchErrors(page: Page, errors: string[]) {
   });
 }
 
-/** The beurt on the line (Scoren). */
-const heading = (page: Page) => page.locator("main").getByText(/ · (ronde \d|halve finale|finale · reeks \d) · beurt \d+$/);
+/** The beurt on the line (Lijn). */
+const heading = (page: Page) => page.locator("main h2").getByText(/ · (ronde \d|halve finale|finale · reeks \d) · beurt \d+$/);
 /** The beurt whose cards are being typed (Kaarten). */
 const cardsTitle = (page: Page) => page.locator("main h2");
 const cells = (page: Page) => page.locator("main input[inputmode=numeric]");
 const tab = (page: Page, name: string) => page.locator("nav").getByRole("button", { name: new RegExp(`^${name}`) });
 
+/** The phase picker sits in the Menu: open it, then pick. */
+async function setPhase(page: Page, label: string) {
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByLabel("Fase").selectOption({ label });
+}
+
 async function openWsaInRound1(page: Page) {
   await page.goto("/operator/live?c=demo-wsa");
   await expect(page.getByText("Demowedstrijd WSA · demo")).toBeVisible();
-  await page.getByLabel("Fase").selectOption({ label: "Ronde 1" });
-  await tab(page, "Scoren").click();
+  await setPhase(page, "Ronde 1");
+  await tab(page, "Lijn").click();
   await expect(page.getByText("Junior · ronde 1 · beurt 1")).toBeVisible();
 }
 
 /** A part of the day is done (round 1, the qualification, the semi-final): go straight on. */
 async function goOnIfAsked(page: Page) {
   const goOn = page.getByRole("button", { name: /^Meteen door met / });
-  await expect(heading(page).or(goOn)).toBeVisible();
+  await expect(heading(page).or(goOn).first()).toBeVisible();
   if (await goOn.isVisible()) {
     await goOn.click();
     await expect(heading(page)).toBeVisible();
@@ -66,14 +72,17 @@ async function shootHeat(page: Page) {
   await tab(page, "Kaarten").click();
   await expect(cardsTitle(page)).toHaveText(title);
   const n = await typeCards(page);
-  await tab(page, "Scoren").click();
+  await tab(page, "Lijn").click();
   await expect.poll(async () => (await heading(page).allInnerTexts())[0] ?? "done").not.toBe(title);
   return n;
 }
 
-/** A tab, or Volgorde: the second part of Inschrijving. */
+/** A tab, Volgorde (the second part of Inschrijving), or Voorbereiden in the Menu. */
 async function openView(page: Page, name: string) {
-  if (name === "Volgorde") {
+  if (name === "Voorbereiden") {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name }).click();
+  } else if (name === "Volgorde") {
     await tab(page, "Inschrijving").click();
     await page.getByRole("tab", { name: "Volgorde" }).click();
   } else await page.getByRole("button", { name, exact: false }).first().click();
@@ -98,7 +107,7 @@ test("the line runs ahead of the cards; the TV shows saved scores only; a typo i
   await expect(page.getByText("Volwassenen · ronde 1 · beurt 1")).toBeVisible();
   await expect(line).toContainText("Ronde 1 · Volwassenen");
   await expect(page.locator("main")).toContainText("3 kaarten nog in te typen");
-  await expect(tab(page, "Kaarten")).toHaveText("Kaarten1");
+  await expect(tab(page, "Kaarten")).toHaveText("Kaarten3");
 
   // Terug undoes a mis-click, and Volgende beurt puts the adults back.
   await page.getByRole("button", { name: "← Terug naar de vorige beurt" }).click();
@@ -156,7 +165,7 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
   await expect(page.locator("main")).toContainText("Aftellen op TV");
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toHaveText(/^[321]$/);
   await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 2\s*2:30$/);
-  await expect(page.locator("main")).toContainText(/Reeks 1\s*2:(30|29|28)/, { timeout: 6000 });
+  await expect(page.locator("main")).toContainText(/Reeks 1 van 2 · loopt op TV\s*2:(30|29|28)/, { timeout: 6000 });
   await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 2\s*2:(30|29|28)$/);
 
   // Pauzeren: the clock stands still on both screens; Hervatten goes on from there after a 3-2-1.
@@ -170,7 +179,7 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
   await page.getByRole("button", { name: "Hervatten" }).click();
   await expect(tv.getByRole("status", { name: "Gepauzeerd" })).toHaveCount(0);
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toHaveText(/^[321]$/);
-  await expect(page.locator("main")).toContainText(/Reeks 1\s*2:2\d/, { timeout: 6000 });
+  await expect(page.locator("main")).toContainText(/Reeks 1 van 2 · loopt op TV\s*2:2\d/, { timeout: 6000 });
 
   // Leaving a beurt with series to go asks first.
   await page.getByRole("button", { name: "Volgende beurt →" }).click();
@@ -187,7 +196,7 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
   await expect(page.locator("main")).toContainText("Reeksen gedaan");
   await expect(tv.getByRole("timer", { name: "Reekstimer" })).toContainText("Klaar");
 
-  await page.getByLabel("Fase").selectOption({ label: "Opwarming" });
+  await setPhase(page, "Opwarming");
   await expect(page.getByText("Opwarmtimer op TV")).toBeVisible();
   await expect(tv.getByText(/^(5:00|4:59|4:58)$/)).toBeVisible();
 });
@@ -195,8 +204,8 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
 test("starting series 1 during the warmup moves on to round 1, so the TV shows the countdown", async ({ context, page }) => {
   await page.goto("/operator/live?c=demo-wsa");
   await expect(page.getByText("Demowedstrijd WSA · demo")).toBeVisible();
-  await page.getByLabel("Fase").selectOption({ label: "Opwarming" });
-  await page.getByRole("button", { name: "Scoren", exact: true }).click();
+  await setPhase(page, "Opwarming");
+  await page.getByRole("button", { name: "Lijn", exact: true }).click();
   const tv = await context.newPage();
   await tv.setViewportSize({ width: 1920, height: 1080 });
   await tv.goto("/tv?c=demo-wsa");
@@ -215,7 +224,7 @@ test("one tap on a name enters the shooter, a double tap too, and it can be undo
   await expect(page.getByRole("heading", { name: "17 ingeschreven" })).toBeVisible();
   await page.getByRole("button", { name: /Stijn Debruyne/ }).dblclick();
   await expect(page.getByRole("heading", { name: "18 ingeschreven" })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Stijn Debruyne ingeschreven");
+  await expect(page.getByRole("status")).toContainText("Stijn Debruyne is erbij");
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Ongedaan maken" }).click();
   await expect(page.getByRole("heading", { name: "17 ingeschreven" })).toBeVisible();
@@ -228,7 +237,7 @@ test("one tap on a name enters the shooter, a double tap too, and it can be undo
 test("semi-final and final can be switched off in Voorbereiden", async ({ page }) => {
   await openWsaInRound1(page);
   await expect(page.getByLabel("Fase").locator("option", { hasText: /^Halve finale$/ })).toHaveCount(1);
-  await page.getByRole("button", { name: "Voorbereiden" }).click();
+  await openView(page, "Voorbereiden");
   await page.getByRole("switch", { name: /Halve finale/ }).click();
   await expect(page.getByRole("switch", { name: /Halve finale/ })).toHaveAttribute("aria-checked", "false");
   await expect(page.getByLabel("Fase").locator("option", { hasText: /^Halve finale$/ })).toHaveCount(0);
@@ -258,7 +267,7 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
   await typeCards(page);
   await typeCards(page);
   await expect(cardsTitle(page)).toHaveText("Junior · ronde 2 · beurt 1");
-  await tab(page, "Scoren").click();
+  await tab(page, "Lijn").click();
   await expect(heading(page)).toHaveText("Junior · ronde 2 · beurt 1");
 
   // Round 2: each beurt's cards right after it.
@@ -276,7 +285,7 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
   await tab(page, "Kaarten").click();
   expect(await typeCards(page)).toBe(6);
   expect(await typeCards(page)).toBe(14);
-  await tab(page, "Scoren").click();
+  await tab(page, "Lijn").click();
 
   // Final: 3 juniors and floor(7 / 2) = 3 adults: one podium series each.
   await goOnIfAsked(page);
@@ -296,8 +305,9 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
   // Standings: the podium on top, then the final's, the semi-final's and the qualification's.
   await page.getByRole("button", { name: "Stand", exact: true }).click();
   await page.getByRole("tab", { name: "Volwassenen" }).click();
-  await expect(page.getByText("HF · reeks 1")).toBeVisible();
-  await expect(page.getByText("F1", { exact: true })).toBeVisible();
+  // The passes grouped under their part of the day.
+  await expect(page.locator("main").getByText("Halve finale", { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByText("Finale", { exact: true })).toBeVisible();
 
   expect(errors).toEqual([]);
 });
@@ -305,7 +315,7 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
 test("on a touchscreen the WSA controls are at least 44px", async ({ page, isMobile }) => {
   test.skip(!isMobile, "touch layout only");
   await openWsaInRound1(page);
-  for (const view of ["Scoren", "Kaarten", "Inschrijving", "Volgorde", "Stand", "Voorbereiden"]) {
+  for (const view of ["Lijn", "Kaarten", "Inschrijving", "Volgorde", "Stand", "Voorbereiden"]) {
     await openView(page, view);
     const small = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".touch-targets :is(button, a[href], [role=radio], [role=tab], [role=switch], select, input:not([type=checkbox]):not([type=radio]))")]

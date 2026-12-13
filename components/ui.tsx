@@ -167,3 +167,6 @@ export function Switch({
     </button>
   );
 }
+
+/** "Lotte, Noor en Mathis": names as one would say them. */
+export const andList = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} en ${names.at(-1)}`);

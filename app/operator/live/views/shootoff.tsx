@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { entryName, entryTotal, groupName, knockoutRounds, pendingShootoffs, setupFor, standingsFor, type CompetitionState } from "@/lib/competition";
+import { entryName, entryShortName, entryTotal, groupName, knockoutRounds, pendingShootoffs, setupFor, standingsFor, type CompetitionState } from "@/lib/competition";
 import type { ShootoffDraft } from "@/lib/offline/db";
 import { emit, emitMany, updateLive } from "@/lib/offline/store";
 import { iterationScore } from "@/lib/scoring";
 import { useComp } from "../context";
 import { Plate, plateRows } from "@/components/plates";
-import { Kbd, Panel, Pill, Tag } from "@/components/ui";
+import { andList, Panel, Pill, Tag } from "@/components/ui";
 
 /**
  * Afkamping: the judge calls the targets one by one; every tied shooter shoots at the called
@@ -19,16 +19,25 @@ export function ShootoffView() {
   if (live?.shootoff) return <ActiveShootoff draft={live.shootoff} />;
 
   const pending = pendingShootoffs(state).flatMap(({ groupCode, stage, groups }) => groups.map((group) => ({ rankCode: groupCode, stage, group })));
+  // A tie on a cut line holds up the knockout: that one is the next step, with the screen's yellow button.
+  const first = pending.findIndex((p) => p.stage) >= 0 ? pending.findIndex((p) => p.stage) : 0;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 pb-8 pt-2 sm:px-8">
-      <h2 className="px-1 text-[1.375rem] font-semibold">Afkamping</h2>
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-4 pb-8 pt-4 sm:px-8">
+      <div className="flex flex-col gap-1 px-1">
+        <h2 className="text-[1.75rem] font-semibold tracking-[-0.02em] sm:text-[2rem]">Afkamping</h2>
+        <span className="text-[0.9375rem] text-muted">
+          {pending.length === 0
+            ? "Niemand staat gelijk."
+            : `${pending.length} gelijke ${pending.length === 1 ? "stand" : "standen"} · de grens van een finale gaat voor`}
+        </span>
+      </div>
       {pending.length === 0 && (
         <div className="rounded-[1.5rem] border-[0.09375rem] border-dashed border-plate bg-surface p-8 text-center text-[0.9375rem] text-muted">
           Geen gelijke standen die afgekampt moeten worden. Afkamping kan pas als een klasse alle passages geschoten heeft.
         </div>
       )}
-      {pending.map(({ rankCode, stage, group }) => (
-        <PendingGroup key={group.join()} rankCode={rankCode} stage={stage} group={group} />
+      {pending.map(({ rankCode, stage, group }, i) => (
+        <PendingGroup key={group.join()} rankCode={rankCode} stage={stage} group={group} main={i === first} />
       ))}
       <History />
     </div>
@@ -39,12 +48,12 @@ export function ShootoffView() {
 function cutLabel(state: CompetitionState, stage: string): string {
   const round = Number(stage.slice(4));
   const { semi, finalStart } = knockoutRounds(state);
-  if (round + 1 === semi) return "wie naar de halve finale gaat";
-  if (round + 1 === finalStart) return "wie naar de finale gaat";
-  return "wie in de finale verder mag";
+  if (round + 1 === semi) return "halve finale";
+  if (round + 1 === finalStart) return "finale";
+  return "volgende finalereeks";
 }
 
-function PendingGroup({ rankCode, stage, group }: { rankCode: string; stage?: string; group: string[] }) {
+function PendingGroup({ rankCode, stage, group, main }: { rankCode: string; stage?: string; group: string[]; main: boolean }) {
   const { id, state } = useComp();
   const earlier = state.shootoffs.filter((s) => s.rankCode === rankCode && s.stage === stage && group.every((p) => s.participants.includes(p)));
   const position = standingsFor(state, rankCode).rows.find((r) => r.entryId === group[0])?.position;
@@ -59,17 +68,69 @@ function PendingGroup({ rankCode, stage, group }: { rankCode: string; stage?: st
     if (state.status !== "shootoff") await emit(id, "status.set", { status: "shootoff" });
   }
 
-  return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[1.5rem] border-2 border-ink bg-surface px-4 py-[1.375rem] sm:px-6">
-      <Tag tone="yellow" className="px-[0.6875rem] py-1 text-[0.8125rem]">
-        {groupName(state, rankCode)}
-      </Tag>
-      <div className="min-w-[min(13.75rem,100%)] flex-1">
-        <div className="text-[1.625rem] font-semibold tracking-[-0.02em]">{group.map((e) => entryName(state, e)).join(" & ")}</div>
-        <div className="mt-0.5 text-sm text-muted">
-          {entryTotal(state, group[0])} punten · {stage ? `gelijk op de grens: beslist ${cutLabel(state, stage)}` : `gedeelde plaats${position ? ` ${position}` : ""}`}
-          {earlier.length > 0 ? ` · al ${earlier.length}× afgekampt, nog steeds gelijk` : ""}
+  const names = group.map((e) => entryName(state, e));
+  const startLabel = earlier.length > 0 ? "Opnieuw afkampen" : "Afkamping starten";
+  const people = (
+    <div className="flex flex-wrap gap-2 pt-1">
+      {group.map((e) => (
+        <span key={e} className="flex items-baseline gap-2 rounded-full bg-fill px-4 py-2">
+          <span className="text-base font-semibold">{entryName(state, e)}</span>
+          <span className="text-[0.8125rem] tabular-nums text-muted">{entryTotal(state, e)}</span>
+        </span>
+      ))}
+    </div>
+  );
+
+  if (stage) {
+    return (
+      <section data-keep-enter className="flex flex-col gap-5 rounded-[1.5rem] border-2 border-ink bg-surface px-6 py-6 sm:px-8 sm:py-7">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-5">
+          <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1.5">
+            <span className="flex flex-wrap items-center gap-2.5">
+              <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">{main ? "Volgende stap" : "Ook gelijk op een grens"}</span>
+              <Tag tone="yellow" size="lg">
+                {groupName(state, rankCode)}
+              </Tag>
+            </span>
+            <span className="text-[1.5rem] font-semibold leading-snug tracking-[-0.01em] sm:text-[1.75rem]">
+              {andList(names)} staan gelijk{position ? ` op plaats ${position}` : ""}.
+            </span>
+            <span className="text-[0.9375rem] text-muted">
+              Dit beslist wie naar de {cutLabel(state, stage)} gaat. De {cutLabel(state, stage)} wacht tot dit beslist is.
+              {earlier.length > 0 ? ` Al ${earlier.length}× afgekampt, nog steeds gelijk.` : ""}
+            </span>
+            {people}
+          </div>
+          <Pill tone={main ? "yellow" : "outline-ink"} size="xl" onClick={start}>
+            <span aria-hidden>▶</span> {startLabel}
+          </Pill>
         </div>
+        <ol className="grid gap-3 border-t border-divider pt-5 text-[0.9375rem] sm:grid-cols-3">
+          {["De scheidsrechter roept een schijf. Tik die schijf aan.", "Iedereen schiet op die schijf. Tik raak of mis per schutter.", "Meeste punten wint. Nog gelijk? Dan opnieuw, alleen tussen hen."].map(
+            (t, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[0.8125rem] font-bold text-white">{i + 1}</span>
+                <span className="pt-0.5 text-muted">{t}</span>
+              </li>
+            ),
+          )}
+        </ol>
+      </section>
+    );
+  }
+
+  return (
+    <Panel className="flex flex-wrap items-center gap-x-6 gap-y-4 px-6 py-5">
+      <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1">
+        <span className="flex flex-wrap items-center gap-2.5">
+          <Tag size="lg">{groupName(state, rankCode)}</Tag>
+          <span className="text-[0.9375rem] text-muted">gedeelde plaats{position ? ` ${position}` : ""} · kan wachten</span>
+        </span>
+        <span className="pt-1 text-xl font-semibold">{andList(names)}</span>
+        <span className="text-[0.9375rem] text-muted">
+          {entryTotal(state, group[0])} punten. Afkampen beslist wie hoger eindigt; niet afkampen laat de plaats gedeeld.
+          {earlier.length > 0 ? ` Al ${earlier.length}× afgekampt, nog steeds gelijk.` : ""}
+        </span>
       </div>
       {waiving ? (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-yellow-light py-2 pl-4 pr-2">
@@ -82,18 +143,16 @@ function PendingGroup({ rankCode, stage, group }: { rankCode: string; stage?: st
           </Pill>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          {!stage && (
-            <Pill tone="ghost" onClick={() => setWaiving(true)}>
-              Niet afkampen
-            </Pill>
-          )}
-          <button type="button" onClick={start} className="cursor-pointer rounded-2xl bg-yellow px-[1.375rem] py-4 text-[1.0625rem] font-bold hover:brightness-95">
-            {earlier.length > 0 ? "Opnieuw afkampen" : "Afkamping starten"}
-          </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Pill tone="outline" size="lg" onClick={() => setWaiving(true)}>
+            Niet afkampen
+          </Pill>
+          <Pill tone={main ? "yellow" : "outline-ink"} size="lg" className="text-base" onClick={start}>
+            {startLabel}
+          </Pill>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -125,14 +184,14 @@ function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
   const catching = draft.participants.filter((p) => scoreOf(p) < scores[0] && scores[0] - scoreOf(p) <= left);
   const why =
     draft.calls.length === 0
-      ? "Roep eerst een doel."
+      ? "Roep eerst een schijf."
       : !filled
         ? "Vul raak of mis in voor iedereen."
         : complete
           ? null
           : catching.length
             ? `Nog ${left} punten op het rek: ${catching.map((p) => entryName(state, p)).join(" & ")} ${catching.length === 1 ? "kan" : "kunnen"} nog inhalen.`
-            : `Nog gelijk, met ${left} punten op het rek: roep het volgende doel.`;
+            : `Nog gelijk, met ${left} punten op het rek: roep de volgende schijf.`;
 
   const change = (fn: (d: ShootoffDraft) => ShootoffDraft) =>
     updateLive(id, (current) => (current.shootoff ? { shootoff: fn(current.shootoff) } : {}));
@@ -205,60 +264,60 @@ function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const width = (i: number) => (i === last ? "9.375rem" : "4rem");
+  // The one question on screen: who's next on the called plate.
+  const asking = last >= 0 ? draft.participants.find((p) => draft.results[p][last] === null) : undefined;
+  const question =
+    last < 0
+      ? "Welke schijf roept de scheidsrechter?"
+      : asking
+        ? `${entryName(state, asking)} op ${label(draft.calls[last].targetId)}: raak of mis?`
+        : complete
+          ? tiedAfter.length
+            ? "Nog gelijk. Opslaan, dan opnieuw tussen hen."
+            : "Beslist. Sla de afkamping op."
+          : "Roep de volgende schijf.";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 pb-8 pt-2 sm:px-8">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 px-1">
-        <h2 className="text-[1.375rem] font-semibold">Afkamping · {groupName(state, draft.rankCode)}</h2>
-        <span className="text-sm text-muted">
-          {draft.calls.length} van {setup.targets.length} doelen geroepen
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-4 pb-8 pt-4 sm:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-[1.75rem] font-semibold tracking-[-0.02em] sm:text-[2rem]">Afkamping · {groupName(state, draft.rankCode)}</h2>
+          <span className="text-[0.9375rem] text-muted">
+            {draft.stage ? `Grens ${cutLabel(state, draft.stage)}` : "Gedeelde plaats"} · {draft.participants.map((p) => entryShortName(state, p)).join(", ")}
+          </span>
+        </div>
+        <span className="text-[0.9375rem] font-semibold text-muted">
+          {draft.calls.length} van {setup.targets.length} schijven geroepen
         </span>
       </div>
-      {/* Phone: the called target with its rack goes under the scoring. */}
-      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_clamp(17.5rem,30vw,25rem)]">
-        <Panel className="flex min-w-0 flex-col gap-[1.125rem] px-4 py-[1.375rem] sm:px-6">
-          <div className="text-[0.9375rem] font-semibold">Welk doel roept de scheidsrechter?</div>
-          <div className="flex flex-wrap items-end gap-[0.875rem]">
-            {remaining.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => call(t.id)}
-                disabled={blocked}
-                aria-label={`Doel ${t.label}, ${t.points} punten`}
-                title={blocked ? "Vul eerst raak of mis in voor het vorige doel" : undefined}
-                className="group flex cursor-pointer flex-col items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                <span className="grid size-[3.625rem] place-items-center rounded-full border-2 border-plate bg-surface text-xl font-bold group-enabled:group-hover:border-ink">
-                  {t.points}
-                </span>
-                <span className="text-xs text-muted">{t.label}</span>
-              </button>
-            ))}
-            {remaining.length === 0 && <span className="text-sm text-muted">Alle doelen zijn geroepen.</span>}
+      {/* Phone: the rack goes under the scoring. */}
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1fr)_clamp(18rem,30vw,25rem)]">
+        <Panel className="flex min-w-0 flex-col gap-5 px-5 py-6 sm:px-7">
+          <div className="flex flex-col gap-1">
+            <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">Nu</span>
+            <span role="status" className="text-[1.5rem] font-semibold leading-snug tracking-[-0.01em] sm:text-[1.75rem]">
+              {question}
+            </span>
           </div>
-          {/* Also as text: a tooltip never shows on a tablet. */}
-          {blocked && remaining.length > 0 && <span className="-mt-2 text-xs text-muted">Vul eerst raak of mis in voor het vorige doel.</span>}
-          <div className="overflow-x-auto border-t border-divider pt-1.5">
-            <div className="flex items-center py-2 text-xs font-semibold text-faint">
-              <span className="min-w-[9.375rem] flex-1">Schutter</span>
+          <div className="overflow-x-auto">
+            <div className="flex items-center border-b border-divider pb-2.5 text-[0.8125rem] font-semibold text-muted">
+              <span className="min-w-[10rem] flex-1">Schutter</span>
               {draft.calls.map((c, i) => (
-                <span key={c.targetId} className="flex-none text-center" style={{ width: width(i) }}>
+                <span key={c.targetId} className={`flex-none text-center ${i === last ? "w-[13.5rem] text-ink" : "w-14"}`}>
                   {label(c.targetId)}
                 </span>
               ))}
-              <span className="w-[4.375rem] flex-none text-right">Punten</span>
+              <span className="w-20 flex-none text-right">Punten</span>
             </div>
             {draft.participants.map((p) => (
-              <div key={p} className="flex items-center border-t border-divider py-2">
-                <span className="min-w-[9.375rem] flex-1 text-[1.0625rem] font-semibold">{entryName(state, p)}</span>
+              <div key={p} className={`-mx-3 flex min-h-[4.5rem] items-center rounded-2xl border-b px-3 last:border-b-0 ${p === asking ? "border-transparent bg-yellow-light" : "border-divider"}`}>
+                <span className="min-w-[10rem] flex-1 text-lg font-semibold">{entryName(state, p)}</span>
                 {draft.calls.map((c, i) => {
                   const v = draft.results[p][i];
                   return (
-                    <div key={c.targetId} className="flex flex-none justify-center" style={{ width: width(i) }}>
+                    <div key={c.targetId} className={`flex flex-none justify-center ${i === last ? "w-[13.5rem]" : "w-14"}`}>
                       {i === last ? (
-                        <div className="flex gap-1">
+                        <div className="flex gap-2">
                           <ResultButton on={v === true} hit onClick={() => mark(p, i, true)}>
                             Raak
                           </ResultButton>
@@ -271,7 +330,7 @@ function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
                           type="button"
                           onClick={() => mark(p, i, !v)}
                           aria-label={`${label(c.targetId)}: ${v ? "raak" : "mis"}, aanpassen`}
-                          className={`grid size-11 cursor-pointer place-items-center rounded-full text-sm font-bold ${v ? "bg-ink text-yellow" : "bg-fill text-faint"}`}
+                          className={`grid size-11 cursor-pointer place-items-center rounded-full text-base font-bold ${v ? "bg-ink text-yellow" : "bg-fill text-faint"}`}
                         >
                           {v ? "✓" : "✗"}
                         </button>
@@ -279,63 +338,83 @@ function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
                     </div>
                   );
                 })}
-                <span className="w-[4.375rem] flex-none text-right text-[1.625rem] font-semibold tabular-nums">{iterationScore(asIteration, p)}</span>
+                <span className="w-20 flex-none text-right text-[2rem] font-bold tabular-nums">{iterationScore(asIteration, p)}</span>
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {tiedAfter.length > 0 && (
+            <span className="rounded-xl bg-yellow-light px-4 py-3 text-[0.9375rem] font-semibold">
+              Nog gelijk tussen {tiedAfter.map((p) => entryName(state, p)).join(" & ")}. Na opslaan kamp je opnieuw af tussen hen, of kies daar &ldquo;Niet
+              afkampen&rdquo;.
+            </span>
+          )}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-divider pt-5">
             <button
               type="button"
               onClick={save}
               disabled={!complete}
-              className="cursor-pointer rounded-2xl bg-yellow px-[1.375rem] py-[0.875rem] text-base font-bold hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-35"
+              className="flex cursor-pointer items-center gap-3 rounded-full bg-yellow px-7 py-4 text-lg font-bold hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {decidedEarly ? "Afkamping opslaan · beslist" : tiedAfter.length ? "Opslaan · nog gelijk" : "Afkamping opslaan"}
-              <Kbd className="ml-3 touch:hidden">Enter</Kbd>
+              <span aria-hidden className="text-xl leading-none touch:hidden">
+                ↵
+              </span>
             </button>
-            <Pill className="py-[0.5625rem]" onClick={undoCall} disabled={draft.calls.length === 0}>
-              Laatste doel ongedaan maken
+            <Pill tone="outline" size="lg" onClick={undoCall} disabled={draft.calls.length === 0}>
+              Laatste schijf terugnemen
             </Pill>
-            <Pill tone="ghost" onClick={cancel}>
+            <button type="button" onClick={cancel} className="ml-auto cursor-pointer px-2 text-[0.9375rem] font-semibold underline underline-offset-4">
               Annuleren
-            </Pill>
+            </button>
           </div>
-          {why && <span className="-mt-2 text-[0.8125rem] text-muted">{why}</span>}
-          {tiedAfter.length > 0 && (
-            <span role="status" className="-mt-2 rounded-xl bg-yellow-light px-3 py-2 text-[0.8125rem] font-semibold">
-              Nog gelijk tussen {tiedAfter.map((p) => entryName(state, p)).join(" & ")}. Na opslaan kamp je opnieuw af tussen hen, of kies daar
-              &ldquo;Niet afkampen&rdquo;.
-            </span>
-          )}
-          <span className="-mt-2 text-xs text-faint touch:hidden">J raak · N mis (volgende schutter) · Enter opslaan</span>
+          {why && <span className="-mt-2 text-[0.9375rem] text-muted">{why}</span>}
+          <span className="-mt-2 text-[0.8125rem] text-faint touch:hidden">J raak · N mis (volgende schutter) · Enter opslaan</span>
         </Panel>
-        <Panel className="flex flex-col gap-1.5 px-4 py-[1.375rem] sm:px-6">
-          <span className="text-[0.8125rem] text-muted">Geroepen</span>
-          <span className="text-[2.125rem] font-semibold tracking-[-0.02em]">{last >= 0 ? label(draft.calls[last].targetId) : "Nog geen doel"}</span>
-          <div className="flex flex-col gap-[0.875rem] pb-1.5 pt-[1.375rem]">
+        <Panel className="flex flex-col gap-4 px-5 py-6 sm:px-6">
+          <div className="flex flex-col gap-1">
+            <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">Schijf roepen</span>
+            <span className="text-[0.9375rem] text-muted">
+              {blocked ? "Eerst raak of mis voor iedereen." : remaining.length === 0 ? "Alle schijven zijn geroepen." : "Tik de schijf die de scheidsrechter roept."}
+            </span>
+          </div>
+          {/* The rack as it stands: tap a plate to call it. */}
+          <div className="flex flex-col gap-4 py-2">
             {plateRows(setup).map((row, r) => (
-              <div key={r} className="flex items-end justify-center gap-2.5">
+              <div key={r} className="flex items-end justify-center gap-3">
                 {row.map((t) => {
                   const isLast = last >= 0 && draft.calls[last].targetId === t.id;
                   const was = called.has(t.id) && !isLast;
-                  const d = (t.sizeMm * 0.5) / 16;
+                  const d = Math.max(3.25, (t.sizeMm * 0.55) / 16);
                   return (
-                    <Plate
+                    <button
                       key={t.id}
-                      size={`${d.toFixed(3)}rem`}
-                      fontSize={`${Math.max(0.75, d * 0.34).toFixed(3)}rem`}
-                      look={{
-                        background: isLast ? "var(--yellow)" : was ? "var(--fill)" : "var(--surface)",
-                        color: was ? "var(--faint)" : "var(--ink)",
-                        borderColor: isLast ? "var(--ink)" : was ? "var(--fill)" : "var(--plate)",
-                      }}
+                      type="button"
+                      onClick={() => call(t.id)}
+                      disabled={called.has(t.id) || blocked}
+                      aria-label={`Schijf ${t.label}, ${t.points} punten${isLast ? ", nu geroepen" : was ? ", geweest" : ""}`}
+                      className="group flex cursor-pointer flex-col items-center gap-1.5 disabled:cursor-default"
                     >
-                      {t.points}
-                    </Plate>
+                      <Plate
+                        size={`${d.toFixed(3)}rem`}
+                        fontSize={`${Math.max(0.9375, d * 0.34).toFixed(3)}rem`}
+                        look={{
+                          background: isLast ? "var(--yellow)" : was ? "var(--fill)" : "var(--surface)",
+                          color: was ? "var(--faint)" : "var(--ink)",
+                          borderColor: isLast ? "var(--ink)" : was ? "var(--fill)" : blocked ? "var(--border)" : "var(--plate)",
+                        }}
+                      >
+                        {was ? "✓" : t.points}
+                      </Plate>
+                      <span className={`text-xs font-semibold ${isLast ? "text-ink" : "text-muted"}`}>{isLast ? "nu" : was ? "geweest" : t.label}</span>
+                    </button>
                   );
                 })}
               </div>
             ))}
+          </div>
+          <div className="flex items-baseline justify-between border-t border-divider pt-4">
+            <span className="text-[0.9375rem] font-semibold">Nog op het rek</span>
+            <span className="text-xl font-bold tabular-nums">{left} punten</span>
           </div>
         </Panel>
       </div>
@@ -349,8 +428,8 @@ function ResultButton({ on, hit, onClick, children }: { on: boolean; hit?: boole
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`cursor-pointer rounded-full border-[0.09375rem] px-3 py-[0.4375rem] text-[0.8125rem] font-bold ${
-        on ? `border-ink bg-ink ${hit ? "text-yellow" : "text-white"}` : "border-border bg-surface hover:border-ink"
+      className={`h-12 w-[6.25rem] cursor-pointer rounded-full border-2 text-base font-bold transition ${
+        on ? (hit ? "border-ink bg-ink text-yellow" : "border-ink bg-ink text-white") : "border-border bg-surface hover:border-ink"
       }`}
     >
       {children}

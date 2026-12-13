@@ -5,6 +5,7 @@ import {
   autoOrder,
   competitionProgress,
   competitionSchedule,
+  onTheLine,
   effectiveOrder,
   entriesOfGroup,
   entryName,
@@ -19,7 +20,7 @@ import {
 import { emit } from "@/lib/offline/store";
 import { passKey, type GroupDef, type Heat } from "@/lib/scoring";
 import { useComp } from "../context";
-import { Empty, Panel, Pill, Tag } from "@/components/ui";
+import { Empty, Pill, Tag } from "@/components/ui";
 import { EntrySections } from "./check-in";
 
 /**
@@ -28,9 +29,10 @@ import { EntrySections } from "./check-in";
  * fixed: moving those shooters would re-pair passes. On a knockout day the semi-final and final follow.
  */
 export function OrderView() {
-  const { id, state } = useComp();
+  const { id, state, live } = useComp();
   const schedule = useMemo(() => competitionSchedule(state), [state]);
-  const next = useMemo(() => competitionProgress(state, schedule).heatIndex, [state, schedule]);
+  // The beurt on the line: on a cards day that can be ahead of the cards still to type.
+  const next = onTheLine(state, schedule, competitionProgress(state, schedule), live).heatIndex;
   // Only during a round is the next heat in line actually on the line.
   const current = isShootingStatus(state.status) ? next : null;
   const { lanes: perHeat, rotate } = state.format;
@@ -40,106 +42,111 @@ export function OrderView() {
   const [editing, setEditing] = useState(false);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-[0.875rem] overflow-auto px-4 pb-8 pt-2 sm:px-8">
+    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-4 pb-8 pt-4 sm:px-8">
       <EntrySections current="order">
-        <p className="min-w-0 flex-1 text-pretty text-sm text-muted">
-          Automatisch: de zwakste van het seizoen eerst, de leider als laatste. Laatkomers sluiten achteraan aan.
-        </p>
+        <p className="min-w-0 flex-1 text-pretty text-[0.9375rem] text-muted">Automatisch: de zwakste van het seizoen eerst, de leider als laatste.</p>
         {ranks.length > 0 && (
-          <Pill tone={editing ? "ink" : "outline"} size="sm" onClick={() => setEditing((e) => !e)}>
-            {editing ? "Klaar" : "Aanpassen"}
+          <Pill tone={editing ? "ink" : "outline-ink"} size="lg" className="text-base" onClick={() => setEditing((e) => !e)}>
+            {editing ? "Klaar met aanpassen" : "Aanpassen"}
           </Pill>
         )}
       </EntrySections>
       {ranks.length === 0 ? (
         <Empty>Schrijf eerst schutters in.</Empty>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26.25rem),1fr))] items-start gap-4">
-          {ranks.map((rank) => {
-            const order = effectiveOrder(state, rank.code);
-            const stored = state.orders.get(rank.code);
-            const withdrawn = entriesOfGroup(state, rank.code, { includeWithdrawn: true }).filter((e) => e.withdrawn);
-            const heats = chunk(order, perHeat);
-            const scheduled = (h: number) =>
-              schedule.map((s, i) => ({ s, i })).filter(({ s }) => s.groupCode === rank.code && s.index === h && s.round <= lastRound);
-            const isNow = (h: number) => scheduled(h).some(({ i }) => i === current);
-            const isLocked = (h: number) =>
-              isNow(h) || scheduled(h).some(({ s }) => s.phases.flat().some((a) => state.passes.has(passKey(a.entryId, s.round, a.knockdown))));
-            const lastLocked = heats.reduce((last, _, h) => (isLocked(h) ? h : last), -1);
-            const fixed = Math.min(order.length, (lastLocked + 1) * perHeat);
+        ranks.map((rank) => {
+          const order = effectiveOrder(state, rank.code);
+          const stored = state.orders.get(rank.code);
+          const auto = autoOrder(state, rank.code);
+          const manual = stored?.source === "manual";
+          const withdrawn = entriesOfGroup(state, rank.code, { includeWithdrawn: true }).filter((e) => e.withdrawn);
+          const heats = chunk(order, perHeat);
+          const scheduled = (h: number) =>
+            schedule.map((s, i) => ({ s, i })).filter(({ s }) => s.groupCode === rank.code && s.index === h && s.round <= lastRound);
+          const isNow = (h: number) => scheduled(h).some(({ i }) => i === current);
+          const isLocked = (h: number) =>
+            isNow(h) ||
+            // Shot: before the line (its cards may still be open), or with a score in.
+            scheduled(h).some(({ s, i }) => (current !== null && i < current) || s.phases.flat().some((a) => state.passes.has(passKey(a.entryId, s.round, a.knockdown))));
+          const lastLocked = heats.reduce((last, _, h) => (isLocked(h) ? h : last), -1);
+          const fixed = Math.min(order.length, (lastLocked + 1) * perHeat);
 
-            const move = (from: number, to: number) => {
-              if (from < fixed || to < fixed || to >= order.length) return;
-              const next = [...order];
-              const [item] = next.splice(from, 1);
-              next.splice(to, 0, item);
-              void emit(id, "order.set", { rankCode: rank.code, entryIds: next, source: "manual" });
-            };
-            const restore = () => {
-              const head = order.slice(0, fixed);
-              const tail = autoOrder(state, rank.code).filter((e) => !head.includes(e));
-              void emit(id, "order.set", { rankCode: rank.code, entryIds: [...head, ...tail], source: "reverse_ranking" });
-            };
+          const move = (from: number, to: number) => {
+            if (from < fixed || to < fixed || to >= order.length) return;
+            const next = [...order];
+            const [item] = next.splice(from, 1);
+            next.splice(to, 0, item);
+            void emit(id, "order.set", { rankCode: rank.code, entryIds: next, source: "manual" });
+          };
+          const restore = () => {
+            const head = order.slice(0, fixed);
+            const tail = auto.filter((e) => !head.includes(e));
+            void emit(id, "order.set", { rankCode: rank.code, entryIds: [...head, ...tail], source: "reverse_ranking" });
+          };
 
-            return (
-              <Panel key={rank.code} className="flex flex-col gap-3 px-3 py-5 sm:px-[1.375rem]">
-                <div className="flex flex-wrap items-center gap-2.5 max-sm:px-1">
-                  <h3 className="mr-auto text-[1.0625rem] font-semibold">{rank.name}</h3>
-                  <Tag tone={stored?.source === "manual" ? "yellow" : "fill"} className="py-1">
-                    {!stored ? "automatisch" : stored.source === "manual" ? "handmatig aangepast" : "vastgezet"}
-                  </Tag>
-                  {editing && stored?.source === "manual" && (
-                    <button
-                      type="button"
-                      onClick={restore}
-                      className="cursor-pointer rounded-full border-[0.09375rem] border-border px-2.5 py-[0.1875rem] text-xs font-semibold hover:border-ink"
-                    >
-                      Automatisch herstellen
-                    </button>
-                  )}
-                </div>
-                {withdrawn.length > 0 && (
-                  <span className="text-[0.8125rem] text-muted max-sm:px-1">Afgehaakt: {withdrawn.map((e) => entryName(state, e.entryId)).join(", ")}</span>
+          return (
+            <section key={rank.code} className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+                <h3 className="text-[1.5rem] font-semibold tracking-[-0.01em]">{rank.name}</h3>
+                <span className="text-base text-muted">{order.length}</span>
+                <Tag tone={manual ? "ink" : "fill"} size="lg">
+                  {!stored ? "automatisch" : manual ? "handmatig aangepast" : "vastgezet"}
+                </Tag>
+                {editing && manual && (
+                  <Pill tone="outline" size="md" className="ml-auto" onClick={restore}>
+                    <span aria-hidden>↺</span> Automatisch herstellen
+                  </Pill>
                 )}
-                {heats.length === 0 && <span className="text-sm text-faint">Niemand meer actief.</span>}
+              </div>
+              {withdrawn.length > 0 && <span className="px-1 text-[0.875rem] text-muted">Afgehaakt: {withdrawn.map((e) => entryName(state, e.entryId)).join(", ")}</span>}
+              {heats.length === 0 && <span className="px-1 text-sm text-faint">Niemand meer actief.</span>}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] items-start gap-4">
                 {heats.map((heat, h) => {
                   const now = isNow(h);
                   const locked = isLocked(h);
-                  const status = scheduled(h)
+                  const rounds = scheduled(h)
                     .map(({ s, i }) => {
                       const done = s.phases.flat().every((a) => state.passes.has(passKey(a.entryId, s.round, a.knockdown)));
                       return `R${s.round} ${i === current ? "nu" : done ? "✓" : "nog"}`;
                     })
                     .join(" · ");
                   return (
-                    <div key={h} className={`overflow-hidden rounded-2xl border-[0.09375rem] ${now ? "border-yellow bg-yellow-light" : "border-divider bg-background"}`}>
-                      <div className="flex justify-between px-[0.875rem] pb-1 pt-2 text-xs font-semibold text-muted">
-                        <span>Beurt {h + 1}</span>
-                        <span className={now ? "text-ink" : "text-faint"}>{status}</span>
+                    <div
+                      key={h}
+                      className={`flex flex-col gap-1 rounded-[1.5rem] border-2 px-4 pb-3 pt-4 ${now ? "border-yellow bg-yellow-light" : "border-border bg-surface"}`}
+                    >
+                      <div className="flex items-baseline justify-between gap-2 px-1 pb-1">
+                        <span className="text-lg font-semibold">Beurt {h + 1}</span>
+                        <span className={`text-[0.8125rem] font-semibold ${now ? "text-ink" : locked ? "text-good" : "text-muted"}`} title={rounds}>
+                          {now ? "● nu op de lijn · vast" : locked ? "✓ geschoten · vast" : "nog te schieten"}
+                        </span>
                       </div>
                       {heat.map((entryId, j) => {
                         const index = h * perHeat + j;
                         const points = state.snapshot.seasonPoints[state.entries.get(entryId)!.shooterId];
-                        const kd = rotate && heat.length === 1 && perHeat > 1 ? `KD ${Array.from({ length: perHeat }, (_, k) => k + 1).join("+")}` : `KD ${j + 1}`;
+                        const kd = rotate && heat.length === 1 && perHeat > 1 ? Array.from({ length: perHeat }, (_, k) => k + 1).join("+") : String(j + 1);
+                        const moved = manual && auto.indexOf(entryId) !== index;
                         return (
-                          <div key={entryId} className="flex items-center gap-2.5 py-1.5 pl-2.5 pr-2 sm:pl-[0.875rem]">
-                            {/* Phone: the place in the order over the knockdown, and the season points under the name. */}
-                            <span className="flex w-[3.25rem] flex-none flex-col sm:w-auto sm:flex-row sm:items-center sm:gap-2.5">
-                              <span className="w-[1.375rem] font-mono text-xs font-medium text-faint">{index + 1}</span>
-                              <span className="w-[3.25rem] whitespace-nowrap text-xs font-semibold text-faint">{kd}</span>
+                          <div key={entryId} className="flex items-center gap-3 py-1.5">
+                            <span className="w-6 flex-none text-center text-[0.8125rem] font-semibold tabular-nums text-muted" title={`KD ${kd}`}>
+                              {kd}
                             </span>
-                            <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2.5">
-                              <span className="truncate text-[0.9375rem] font-semibold sm:min-w-0 sm:flex-1" title={entryName(state, entryId)}>
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="truncate text-[1.0625rem] font-semibold" title={entryName(state, entryId)}>
                                 {entryName(state, entryId)}
                               </span>
-                              {/* Never cut short ("g…"): the name gives way instead. */}
-                              <span className="flex-none whitespace-nowrap text-xs text-muted" title={points === undefined ? "Nog geen seizoenspunten" : undefined}>
-                                {points === undefined ? "geen punten" : `${Math.round(points)} ptn`}
+                              <span className="flex items-center gap-2 text-[0.8125rem] text-muted">
+                                <span className="whitespace-nowrap" title={points === undefined ? "Nog geen seizoenspunten" : undefined}>
+                                  {points === undefined ? "geen punten" : `${Math.round(points)} ptn`}
+                                </span>
+                                {moved && (
+                                  <Tag tone="ink" size="sm">
+                                    verplaatst
+                                  </Tag>
+                                )}
                               </span>
                             </span>
-                            {locked ? (
-                              <span className="w-[6.25rem] flex-none whitespace-nowrap text-right text-xs text-muted">{now ? "wordt geschoten" : "geschoten"}</span>
-                            ) : !editing ? null : (
+                            {editing && !locked && (
                               <>
                                 <Arrow label="Naar boven" disabled={index <= fixed} onClick={() => move(index, index - 1)}>
                                   ↑
@@ -156,10 +163,13 @@ export function OrderView() {
                   );
                 })}
                 <Knockout group={rank} current={current === null ? null : schedule[current]} />
-              </Panel>
-            );
-          })}
-        </div>
+              </div>
+            </section>
+          );
+        })
+      )}
+      {ranks.length > 0 && (
+        <p className="px-1 text-[0.9375rem] text-muted">Alleen beurten die nog niet geschoten zijn, kun je verschuiven. Laatkomers sluiten achteraan aan.</p>
       )}
     </div>
   );
@@ -175,8 +185,8 @@ function Knockout({ group, current }: { group: GroupDef; current: Heat | null })
   const stageName = (h: Heat) => (h.round === semi ? "Halve finale" : `Finale · reeks ${h.round - finalStart! + 1}`);
   const blockedNames = plan.blocked?.group.map((e) => entryName(state, e)).join(", ");
   return (
-    <div className="flex flex-col gap-2 border-t border-divider pt-3">
-      <span className="px-1 text-sm font-semibold">{ko.semifinal && ko.final ? "Halve finale en finale" : ko.semifinal ? "Halve finale" : "Finale"}</span>
+    <div className="flex flex-col gap-2 rounded-[1.5rem] border-[0.09375rem] border-dashed border-plate px-4 py-4">
+      <span className="px-1 text-base font-semibold">{ko.semifinal && ko.final ? "Halve finale en finale" : ko.semifinal ? "Halve finale" : "Finale"}</span>
       {plan.heats.length === 0 && !plan.blocked && (
         <span className="px-1 text-[0.8125rem] text-muted">De beste helft (minstens 3) gaat door zodra alle rondes van {group.name} geschoten zijn.</span>
       )}
@@ -219,7 +229,7 @@ function Arrow({ label, disabled, onClick, children }: { label: string; disabled
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-11 flex-none cursor-pointer place-items-center rounded-full text-sm hover:bg-fill disabled:cursor-default disabled:opacity-25 disabled:hover:bg-transparent"
+      className="grid size-11 flex-none cursor-pointer place-items-center rounded-full bg-fill text-lg font-semibold hover:bg-plate disabled:cursor-default disabled:opacity-30 disabled:hover:bg-fill"
     >
       {children}
     </button>
