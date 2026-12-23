@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useOffline } from "next/offline";
 import { useEffect, useState, type ReactNode } from "react";
-import { groupsInShootingOrder, rankName } from "@/lib/competition";
+import { groupName, groupsInShootingOrder, rankName } from "@/lib/competition";
 import { downloadSnapshot } from "@/lib/offline/api";
 import { deviceId } from "@/lib/offline/db";
 import { emit, removeFromDevice, resetDemo, saveSnapshot } from "@/lib/offline/store";
 import { serviceWorkerState, warmOfflineCache, type OfflineReadiness } from "@/lib/offline/sw";
 import { openTvWindow } from "@/lib/offline/tv-window";
+import { WSA_FINAL_STEPS } from "@/lib/scoring";
 import { useComp } from "../context";
 import { Panel, Pill, Switch } from "@/components/ui";
 import { CLUB_TIME_ZONE, formatLongDate } from "@/components/public/format";
@@ -79,17 +80,21 @@ export function PrepareView() {
     ["Datum", formatLongDate(comp.date)],
     [
       "Opstelling",
-      format.setupByRound
-        ? Object.entries(format.setupByRound)
-            .map(([round, s]) => `Ronde ${round}: ${s.name}`)
+      format.qualification
+        ? format.qualification
+            .map((q, i) => `Ronde ${i + 1}${q.groups ? ` (${q.groups.map((code) => groupName(state, code).toLowerCase()).join(", ")})` : ""}: ${q.series} × ${q.setup.name}`)
             .join(" · ")
-        : setups.map((s) => `${s.name} · ${s.targets.length} platen`).join(", "),
+        : format.setupByRound
+          ? Object.entries(format.setupByRound)
+              .map(([round, s]) => `Ronde ${round}: ${s.name}`)
+              .join(" · ")
+          : setups.map((s) => `${s.name} · ${s.targets.length} platen`).join(", "),
     ],
     [
       "Formaat",
       format.rotate
         ? `${comp.rounds} rondes × ${format.lanes} knockdowns`
-        : `${comp.rounds} rondes × ${format.seriesPerRound} reeksen · ${format.lanes} tegelijk · ${groupsInShootingOrder(state)
+        : `${comp.rounds} rondes${format.qualification ? "" : ` × ${format.seriesPerRound} reeksen`} · ${format.lanes} tegelijk · ${groupsInShootingOrder(state)
             .map((g) => g.name)
             .join(" / ")}`,
     ],
@@ -202,13 +207,23 @@ function KnockoutSwitches() {
   const { id, state } = useComp();
   const ko = state.format.knockout!;
   const started = [...state.passes.values()].some((p) => p.round > state.snapshot.competition.rounds);
+  const who = ko.groups?.map((code) => groupName(state, code).toLowerCase()).join(" en ");
   const set = (change: { semifinal?: boolean; final?: boolean }) => emit(id, "knockout.set", { semifinal: ko.semifinal, final: ko.final, ...change });
   return (
     <Panel className="flex flex-col gap-3.5 px-5 py-6 sm:px-[1.625rem]">
       <h3 className="text-[1.0625rem] font-semibold">Na de kwalificatie</h3>
       <p className="text-pretty text-[0.8125rem] text-muted">
-        De beste helft (afgerond naar beneden, minstens 3) gaat telkens door. In de finale vallen na elke reeks de laatste {ko.dropPerStep} af, tot er{" "}
-        {ko.podium} over zijn voor het podium.
+        {ko.rules === "wsa" ? (
+          <>
+            Volgens het WSA-reglement{who ? `, alleen voor ${who}` : ""}. De beste helft (naar boven afgerond, minstens {ko.podium}) gaat door, samen met wie gelijk staat met de laatste. In de finale blijven er na elke reeks minder over:{" "}
+            {WSA_FINAL_STEPS.join(", ")}. De reeks met 3 beslist de derde plaats, die met 2 de winnaar.
+          </>
+        ) : (
+          <>
+            De beste helft (afgerond naar beneden, minstens 3) gaat telkens door. In de finale vallen na elke reeks de laatste {ko.dropPerStep} af, tot er{" "}
+            {ko.podium} over zijn voor het podium.
+          </>
+        )}
       </p>
       <Switch on={ko.semifinal} onChange={(on) => !started && void set({ semifinal: on })} className="font-semibold">
         Halve finale · 1 ronde van {ko.semiSeries} reeksen

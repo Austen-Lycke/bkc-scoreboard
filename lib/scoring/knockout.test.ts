@@ -1,9 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { advanceCount, cutAt, dropCount, rankByTotal } from "./knockout";
+import { advanceCount, advanceCountWsa, cutAt, cutWithTies, dropCount, nextFinalStep, rankByTotal } from "./knockout";
 
 describe("advanceCount", () => {
   it("lets the best half through, rounded down, but never fewer than 3", () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 20].map((n) => advanceCount(n))).toEqual([1, 2, 3, 3, 3, 3, 3, 4, 4, 7, 8, 10]);
+  });
+});
+
+describe("the WSA rules", () => {
+  it("lets the best half through, an odd field rounded up, but never fewer than 3", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 16].map((n) => advanceCountWsa(n))).toEqual([1, 2, 3, 3, 3, 3, 4, 4, 5, 6, 8, 8]);
+  });
+
+  it("takes everyone level with the last one along", () => {
+    const ranked = [["a"], ["b", "c", "d"], ["e"]];
+    expect(cutWithTies(ranked, 1)).toEqual(["a"]);
+    expect(cutWithTies(ranked, 2)).toEqual(["a", "b", "c", "d"]);
+    expect(cutWithTies(ranked, 4)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("narrows the final down step by step, joining at the size of the field", () => {
+    const steps = (n: number) => {
+      const left = [n];
+      for (let next = nextFinalStep(n); next !== null; next = nextFinalStep(next)) left.push(next);
+      return left;
+    };
+    expect(steps(30)).toEqual([30, 20, 10, 8, 6, 4, 3, 2]);
+    expect(steps(7)).toEqual([7, 6, 4, 3, 2]);
+    expect(steps(6)).toEqual([6, 4, 3, 2]);
+    expect(steps(3)).toEqual([3, 2]);
+    expect(steps(2)).toEqual([2]);
+    expect(steps(1)).toEqual([1]);
   });
 });
 

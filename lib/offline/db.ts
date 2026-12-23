@@ -45,6 +45,8 @@ export interface ShootoffDraft {
   participants: string[];
   calls: { targetId: string; points: number }[];
   results: Record<string, (boolean | null)[]>;
+  /** An extra series (WSA) instead of called targets: the points typed so far. */
+  scores?: Record<string, number>;
   /** The phase before this afkamping switched the day to "Afkamping"; restored on cancel. */
   returnStatus?: CompetitionStatus | null;
 }

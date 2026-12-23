@@ -13,7 +13,6 @@ export function Pause({ state, live, schedule, heat }: { state: CompetitionState
   const { rounds } = state.snapshot.competition;
   const roundDone = (r: number) => schedule.filter((h) => h.round === r).every((h) => h.phases.flat().every((a) => state.passes.has(passKey(a.entryId, r, a.knockdown))));
   const doneRounds = Array.from({ length: rounds }, (_, i) => i + 1).filter(roundDone).length;
-  const perRound = expectedPasses(state) / rounds;
   const first = heat && firstUpOf(state, heat);
   const ranks = groupsInShootingOrder(state).filter((r) => standingsFor(state, r.code).rows.some((x) => !x.withdrawn));
 
@@ -49,7 +48,7 @@ export function Pause({ state, live, schedule, heat }: { state: CompetitionState
         <div className="flex items-baseline justify-between">
           <span className="text-[2.5rem] font-semibold tracking-[-0.02em]">{doneRounds > 0 ? `Voorlopige stand na ronde ${doneRounds}` : "Voorlopige stand"}</span>
           <span className="text-[1.625rem] text-muted">
-            {doneRounds * perRound} van {rounds * perRound} {state.format.rotate ? "passages" : "reeksen"}
+            {expectedPasses(state, undefined, doneRounds)} van {expectedPasses(state)} {state.format.rotate ? "passages" : "reeksen"}
           </span>
         </div>
         <div

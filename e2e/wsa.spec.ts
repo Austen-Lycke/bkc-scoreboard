@@ -40,17 +40,17 @@ async function goOnIfAsked(page: Page) {
 
 /**
  * On Kaarten: types every card of the beurt shown with the keyboard (Enter to the next cell, Enter on
- * the last one saves). Round 1 (2·4·6·8·10) gives every row its own score, so nobody ties; later all
- * 10s. Returns how many cells there were.
+ * the last one saves). The first series of round 1 (2·4·6·8·10) gives every row its own score, so nobody
+ * ties; the rest is all 10s. Returns how many cells there were.
  */
 async function typeCards(page: Page) {
   const title = await cardsTitle(page).innerText();
-  const series = /finale · reeks/.test(title) ? 1 : 2;
+  const series = /finale · reeks/.test(title) ? 1 : / ronde 1 /.test(title) ? 4 : 2;
   const n = await cells(page).count();
   await cells(page).first().focus();
   for (let i = 0; i < n; i++) {
     const row = Math.floor(i / series);
-    const value = / ronde 1 /.test(title) ? (i % series === 0 ? 2 * (row + 1) : 2) : 10;
+    const value = / ronde 1 /.test(title) && i % series === 0 ? 2 * (row + 1) : 10;
     await page.keyboard.type(String(value));
     await page.keyboard.press("Enter");
   }
@@ -109,7 +109,7 @@ test("the line runs ahead of the cards; the TV shows saved scores only; a typo i
   // Kaarten opens on the oldest open beurt: the juniors.
   await tab(page, "Kaarten").click();
   await expect(cardsTitle(page)).toHaveText("Junior · ronde 1 · beurt 1");
-  await expect(cells(page)).toHaveCount(6);
+  await expect(cells(page)).toHaveCount(12);
 
   // 25 can't be made on 2·4·6·8·10: red, and no saving.
   const first = cells(page).first();
@@ -119,13 +119,19 @@ test("the line runs ahead of the cards; the TV shows saved scores only; a typo i
   await expect(typo).toContainText("25 kan niet");
   await expect(page.getByRole("button", { name: /Eerst de rode vakjes/ })).toBeDisabled();
 
+  // All of round 1 is on 2·4·6·8·10: 40 is for the tens of round 2.
+  await cells(page).nth(3).fill("40");
+  await cells(page).nth(4).focus();
+  await expect(typo).toHaveText("25, 40 kan niet op deze platen (2·4·6·8·10).");
+
   await first.fill("24");
+  await cells(page).nth(3).fill("10");
   await expect(typo).toHaveCount(0);
-  for (let i = 1; i < 6; i++) await cells(page).nth(i).fill(String(2 * i));
+  for (let i = 1; i < 12; i++) await cells(page).nth(i).fill(String(i % 4 ? 10 : i));
   await page.getByRole("button", { name: /^Opslaan/ }).click();
   // On to the beurt on the line; the TV stays on it, the juniors' totals count.
   await expect(cardsTitle(page)).toHaveText("Volwassenen · ronde 1 · beurt 1");
-  await expect(cells(page)).toHaveCount(28);
+  await expect(cells(page)).toHaveCount(56);
   await expect(line).toContainText("Ronde 1 · Volwassenen");
   await expect(tab(page, "Kaarten")).toHaveText("Kaarten");
 
@@ -155,9 +161,9 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
   await page.getByRole("button", { name: "Start reeks 1" }).click();
   await expect(page.locator("main")).toContainText("Aftellen op TV");
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toHaveText(/^[321]$/);
-  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 2\s*2:30$/);
+  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 4\s*2:30$/);
   await expect(page.locator("main")).toContainText(/Reeks 1\s*2:(30|29|28)/, { timeout: 6000 });
-  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 2\s*2:(30|29|28)$/);
+  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 4\s*2:(30|29|28)$/);
 
   // Pauzeren: the clock stands still on both screens; Hervatten goes on from there after a 3-2-1.
   await page.waitForTimeout(1500);
@@ -182,8 +188,11 @@ test("the series countdown and the warmup run on the TV", async ({ context, page
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toContainText("Herstel · reeks 2 start over");
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toContainText(/(10|9|8)$/);
   await expect(tv.getByRole("timer", { name: "Aftellen" })).toHaveText("Start!", { timeout: 12_000 });
-  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 2\s*van 2\s*2:(30|29|28)$/);
-  await page.getByRole("button", { name: "Reeks beëindigen" }).click();
+  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 2\s*van 4\s*2:(30|29|28)$/);
+  // On to the last of the 4 series, which ends the beurt.
+  await page.getByRole("button", { name: "Pauzeren" }).click();
+  await page.getByRole("button", { name: "Reeks 4 opnieuw" }).click();
+  await page.getByRole("button", { name: "Reeks beëindigen" }).click({ timeout: 6000 });
   await expect(page.locator("main")).toContainText("Reeksen gedaan");
   await expect(tv.getByRole("timer", { name: "Reekstimer" })).toContainText("Klaar");
 
@@ -206,7 +215,7 @@ test("starting series 1 during the warmup moves on to round 1, so the TV shows t
   await expect(page.getByLabel("Fase")).toHaveValue("round1");
   // One countdown: the warmup's is gone, the series' is on the TV.
   await expect(page.getByText("Opwarmtimer op TV")).toHaveCount(0);
-  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 2\s*2:(30|29|28)$/, { timeout: 6000 });
+  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/^Reeks 1\s*van 4\s*2:(30|29|28)$/, { timeout: 6000 });
 });
 
 test("one tap on a name enters the shooter, a double tap too, and it can be undone", async ({ page }) => {
@@ -253,37 +262,33 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
   await page.getByRole("button", { name: "Pauze starten" }).click();
   await expect(page.getByLabel("Fase")).toHaveValue("break");
   await tab(page, "Kaarten").click();
-  // Both beurten of round 1, and the juniors already on the line for round 2.
+  // Both beurten of round 1, and the adults already on the line for round 2. The juniors are done.
   await expect(page.getByRole("tab")).toHaveCount(3);
   await typeCards(page);
   await typeCards(page);
-  await expect(cardsTitle(page)).toHaveText("Junior · ronde 2 · beurt 1");
+  await expect(cardsTitle(page)).toHaveText("Volwassenen · ronde 2 · beurt 1");
   await tab(page, "Scoren").click();
-  await expect(heading(page)).toHaveText("Junior · ronde 2 · beurt 1");
+  await expect(heading(page)).toHaveText("Volwassenen · ronde 2 · beurt 1");
 
-  // Round 2: each beurt's cards right after it.
-  for (let i = 0; i < 2; i++) await shootHeat(page);
+  // Round 2: 2 series on the tens, for the adults only.
+  expect(await shootHeat(page)).toBe(28);
   await expect(page.getByText("Ronde 2 is klaar")).toBeVisible();
   await goOnIfAsked(page);
   await expect(page.getByLabel("Fase")).toHaveValue("semifinal");
-  await expect(heading(page)).toHaveText("Junior · halve finale · beurt 1");
-  // The semi-finals of both groups shoot; the final waits for their cards.
-  await next.click();
-  // The best half of 14 adults: 7.
+  // Only the adults shoot on, the best half of 14: 7. The final waits for their cards.
   await expect(heading(page)).toHaveText("Volwassenen · halve finale · beurt 1");
   await expect(next).toHaveCount(0);
   await expect(page.locator("main")).toContainText("Typ eerst alle open kaarten in");
   await tab(page, "Kaarten").click();
-  expect(await typeCards(page)).toBe(6);
   expect(await typeCards(page)).toBe(14);
   await tab(page, "Scoren").click();
 
-  // Final: 3 juniors and floor(7 / 2) = 3 adults: one podium series each.
+  // Final: all 7 of them, then fewer after every series, down to a duel.
   await goOnIfAsked(page);
-  await expect(heading(page)).toHaveText("Junior · finale · reeks 1 · beurt 1");
-  expect(await shootHeat(page)).toBe(3);
-  await expect(heading(page)).toHaveText("Volwassenen · finale · reeks 1 · beurt 1");
-  await shootHeat(page);
+  for (const [i, shooters] of [7, 6, 4, 3, 2].entries()) {
+    await expect(heading(page)).toHaveText(`Volwassenen · finale · reeks ${i + 1} · beurt 1`);
+    expect(await shootHeat(page)).toBe(shooters);
+  }
   await expect(page.getByText("Alle beurten zijn geschoten")).toBeVisible();
 
   const tv = await context.newPage();
@@ -298,7 +303,63 @@ test("a whole WSA day: qualification, semi-final, final and podium", async ({ co
   await page.getByRole("tab", { name: "Volwassenen" }).click();
   await expect(page.getByText("HF · reeks 1")).toBeVisible();
   await expect(page.getByText("F1", { exact: true })).toBeVisible();
+  await expect(page.getByText("F5", { exact: true })).toBeVisible();
+  // The juniors were done after the qualification.
+  await page.getByRole("tab", { name: "Junior" }).click();
+  await expect(page.getByText("HF · reeks 1")).toHaveCount(0);
+  await expect(page.getByText("R1 · reeks 4")).toBeVisible();
+  await expect(page.getByText("R2 · reeks 1")).toHaveCount(0);
 
+  expect(errors).toEqual([]);
+});
+
+test("an afkamping is one extra series: most points wins, no called targets", async ({ context, page }) => {
+  const errors: string[] = [];
+  watchErrors(page, errors);
+  await openWsaInRound1(page);
+  const tv = await context.newPage();
+  watchErrors(tv, errors);
+  await tv.setViewportSize({ width: 1920, height: 1080 });
+  await tv.goto("/tv?c=demo-wsa");
+
+  // Two of the three juniors are level after their 4 series.
+  await tab(page, "Kaarten").click();
+  await expect(cells(page)).toHaveCount(12);
+  for (let i = 0; i < 12; i++) await cells(page).nth(i).fill(i < 4 ? "30" : "20");
+  await page.getByRole("button", { name: /^Opslaan/ }).click();
+  await tab(page, "Afkamping").click();
+  await page.getByRole("button", { name: "Afkamping starten" }).click();
+  await expect(page.locator("main")).toContainText("Extra reeks · WSA variant 1");
+  await expect(page.getByText("Welk doel roept de scheidsrechter?")).toHaveCount(0);
+
+  // The series timer runs on the TV like that of a beurt.
+  await expect(tv.getByText("Extra reeks", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start reeks" }).click();
+  await expect(tv.getByRole("timer", { name: "Aftellen" })).toHaveText(/^[321]$/);
+  await expect(tv.getByRole("timer", { name: "Reekstimer" })).toHaveText(/2:(30|29|28)$/, { timeout: 6000 });
+  await page.getByRole("button", { name: "Reeks beëindigen" }).click();
+  await expect(page.locator("main")).toContainText("Reeks gedaan · typ de punten");
+
+  // A score the plates can't make is refused; level again says so.
+  const save = page.getByRole("button", { name: /^(Afkamping opslaan|Opslaan · nog gelijk)/ });
+  await cells(page).nth(0).fill("25");
+  await cells(page).nth(1).fill("18");
+  await expect(page.getByRole("alert").filter({ hasText: "kan niet" })).toHaveText("25 kan niet op deze platen (2·4·6·8·10).");
+  await expect(save).toBeDisabled();
+  await cells(page).nth(0).fill("18");
+  await expect(page.locator("main")).toContainText("Nog gelijk tussen");
+  await cells(page).nth(0).fill("24");
+  await cells(page).nth(0).press("Enter");
+  await cells(page).nth(1).press("Enter");
+  await expect(tv.getByText("Wint de afkamping")).toHaveCount(1);
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  // Settled, and back to the round: the adults still have to shoot.
+  await expect(page.locator("main")).toContainText("Gespeelde afkampingen");
+  await expect(page.getByRole("button", { name: "Afkamping starten" })).toHaveCount(0);
+  await expect(page.getByLabel("Fase")).toHaveValue("round1");
+  await expect(tv.getByRole("region", { name: "Nu aan de lijn" })).toContainText("Ronde 1 · Volwassenen");
   expect(errors).toEqual([]);
 });
 

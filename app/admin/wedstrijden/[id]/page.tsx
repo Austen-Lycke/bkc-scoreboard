@@ -61,8 +61,9 @@ export default async function EditCompetitionPage({ params }: PageProps<"/admin/
           wsa: comp.format
             ? {
                 lanes: comp.format.lanes,
-                round1: comp.format.setupByRound?.["1"]?.id ?? "wsa_v1",
-                round2: comp.format.setupByRound?.["2"]?.id ?? "wsa_v2",
+                oldRules: !comp.format.qualification,
+                round1: (comp.format.qualification?.[0].setup ?? comp.format.setupByRound?.["1"])?.id ?? "wsa_v1",
+                round2: (comp.format.qualification?.[1].setup ?? comp.format.setupByRound?.["2"])?.id ?? "wsa_v2",
                 semifinal: comp.format.knockout?.semifinal ?? false,
                 final: comp.format.knockout?.final ?? false,
               }

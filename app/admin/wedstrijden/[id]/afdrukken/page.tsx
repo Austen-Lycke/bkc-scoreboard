@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { formatLongDate } from "@/components/public/format";
-import { buildState, entryName, passOf, ranksInShootingOrder, standingsFor } from "@/lib/competition";
+import { buildState, entryName, groupsInShootingOrder, passColumns, passLabel, passOf, standingsFor } from "@/lib/competition";
 import { buildSnapshot } from "@/lib/server/snapshot";
 import { requireRole } from "@/lib/session";
 import { PrintButton } from "./print-button";
 
 export const metadata: Metadata = { title: "Uitslag afdrukken" };
 
-/** All ranks on paper, with full names, for the club's notice board. */
+/** Every rank (WSA: Junior and Volwassenen) on paper, with full names, for the club's notice board. */
 export default async function PrintResultsPage({ params }: PageProps<"/admin/wedstrijden/[id]/afdrukken">) {
   await requireRole("admin");
   const { id } = await params;
@@ -17,9 +17,7 @@ export default async function PrintResultsPage({ params }: PageProps<"/admin/wed
   const snapshot = await buildSnapshot(id);
   if (!snapshot) notFound();
   const state = buildState(snapshot);
-  const { rounds, knockdowns, name, date, location } = state.snapshot.competition;
-  const cols: [number, number][] = [];
-  for (let r = 1; r <= rounds; r++) for (let k = 1; k <= knockdowns; k++) cols.push([r, k]);
+  const { name, date, location } = state.snapshot.competition;
 
   return (
     <article className="mx-auto w-full max-w-3xl bg-white text-black print:max-w-none">
@@ -34,9 +32,10 @@ export default async function PrintResultsPage({ params }: PageProps<"/admin/wed
         </div>
         <PrintButton />
       </div>
-      {ranksInShootingOrder(state).map((rank) => {
+      {groupsInShootingOrder(state).map((rank) => {
         const standings = standingsFor(state, rank.code);
         if (!standings.rows.length) return null;
+        const cols = passColumns(state, rank.code);
         return (
           <section key={rank.code} className="mb-6 break-inside-avoid">
             <h2 className="border-b-2 border-black pb-1 text-xl font-semibold">{rank.name}</h2>
@@ -47,9 +46,9 @@ export default async function PrintResultsPage({ params }: PageProps<"/admin/wed
                   <tr className="text-left">
                     <th className="w-10 py-1">Pl.</th>
                     <th className="py-1">Naam</th>
-                    {cols.map(([r, k]) => (
-                      <th key={`${r}${k}`} className="w-16 py-1 text-center">
-                        R{r} KD{k}
+                    {cols.map((c) => (
+                      <th key={`${c.round}-${c.knockdown}`} className={`py-1 text-center ${cols.length > 6 ? "px-1 text-xs" : "w-16"}`}>
+                        {cols.length > 6 ? `${c.head}${c.sub ? `.${c.knockdown}` : ""}` : passLabel(c)}
                       </th>
                     ))}
                     <th className="w-16 py-1 text-right">Totaal</th>
@@ -64,9 +63,9 @@ export default async function PrintResultsPage({ params }: PageProps<"/admin/wed
                         {row.tie === "resolved" && <span className="ml-2 text-xs">(na afkamping)</span>}
                         {row.withdrawn && <span className="ml-2 text-xs">(afgehaakt)</span>}
                       </td>
-                      {cols.map(([r, k]) => (
-                        <td key={`${r}${k}`} className="py-1 text-center tabular-nums">
-                          {passOf(state, row.entryId, r, k)?.score ?? "·"}
+                      {cols.map((c) => (
+                        <td key={`${c.round}-${c.knockdown}`} className="py-1 text-center tabular-nums">
+                          {passOf(state, row.entryId, c.round, c.knockdown)?.score ?? "·"}
                         </td>
                       ))}
                       <td className="py-1 text-right font-semibold tabular-nums">{row.total}</td>

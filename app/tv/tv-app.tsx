@@ -14,6 +14,7 @@ import {
   phaseDone,
   roundTitle,
   setupFor,
+  shootoffHeat,
   tvName,
   type CompetitionState,
 } from "@/lib/competition";
@@ -26,7 +27,7 @@ import { Centered, Stage, TopBar } from "./parts/frame";
 import { firstUpOf, LiveHeat, LiveLine } from "./parts/heat";
 import { Pause, Warmup } from "./parts/pause";
 import { Podium } from "./parts/podium";
-import { ShootoffLive, ShootoffWaiting } from "./parts/shootoff";
+import { ShootoffLive, ShootoffSeriesLive, ShootoffWaiting } from "./parts/shootoff";
 import { StartCountdown } from "./parts/start-countdown";
 import { SeriesPaused, SeriesSounds } from "./parts/timer";
 
@@ -83,6 +84,9 @@ function Screen({ state, live }: { state: CompetitionState; live: LiveRecord | u
   const firstUp = heat ? firstUpOf(state, heat) : null;
   const shooting = isShootingStatus(state.status) && heat;
   const lastRound = schedule.at(-1)?.round ?? comp.rounds;
+  // The extra series of a WSA afkamping runs on the series timer like a beurt.
+  const extra = state.status === "shootoff" && live?.shootoff?.scores ? shootoffHeat(live.shootoff.rankCode, live.shootoff.participants) : null;
+  const timed = extra ?? heat;
 
   let body: ReactNode;
   // The WSA board brings its own header (BKC, the beurt and the series clock): no top bar above it.
@@ -101,7 +105,13 @@ function Screen({ state, live }: { state: CompetitionState; live: LiveRecord | u
       body = <Pause state={state} live={live} schedule={schedule} heat={heat} />;
       break;
     case "shootoff":
-      body = live?.shootoff ? <ShootoffLive state={state} draft={live.shootoff} /> : <ShootoffWaiting state={state} />;
+      body = !live?.shootoff ? (
+        <ShootoffWaiting state={state} />
+      ) : live.shootoff.scores ? (
+        <ShootoffSeriesLive state={state} live={live} draft={live.shootoff} scores={live.shootoff.scores} />
+      ) : (
+        <ShootoffLive state={state} draft={live.shootoff} />
+      );
       break;
     case "finished":
       // For the prize-giving: the top three of every group (after a knockout final: its podium).
@@ -155,9 +165,9 @@ function Screen({ state, live }: { state: CompetitionState; live: LiveRecord | u
         />
       )}
       {body}
-      <StartCountdown state={state} live={live} heat={heat} />
-      {board && <SeriesPaused state={state} live={live} heat={heat} />}
-      <SeriesSounds state={state} live={live} heat={heat} />
+      <StartCountdown state={state} live={live} heat={timed} />
+      {(board || extra) && <SeriesPaused state={state} live={live} heat={timed} />}
+      <SeriesSounds state={state} live={live} heat={timed} />
     </>
   );
 }

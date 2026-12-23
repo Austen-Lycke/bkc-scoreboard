@@ -88,18 +88,22 @@ export function buildSchedule(opts: {
   ordersByGroup: Readonly<Record<string, readonly string[]>>;
   rounds: number;
   format: LineFormat;
+  /** Series of a group in a round (0: it doesn't shoot that round); otherwise the format's `seriesPerRound`. */
+  seriesOf?: (round: number, groupCode: string) => number;
 }): Heat[] {
-  const { groupOrder, ordersByGroup, rounds, format } = opts;
+  const { groupOrder, ordersByGroup, rounds, format, seriesOf } = opts;
   const heats: Heat[] = [];
   for (let round = 1; round <= rounds; round++) {
     for (const groupCode of groupOrder) {
+      const series = seriesOf?.(round, groupCode) ?? format.seriesPerRound;
+      if (series === 0) continue;
       heats.push(
         ...groupHeats({
           round,
           groupCode,
           order: ordersByGroup[groupCode] ?? [],
           lanes: format.lanes,
-          series: format.seriesPerRound,
+          series,
           rotate: format.rotate,
         }),
       );

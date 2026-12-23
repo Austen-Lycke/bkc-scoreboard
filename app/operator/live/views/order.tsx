@@ -12,6 +12,7 @@ import {
   groupsInShootingOrder,
   heatKey,
   isShootingStatus,
+  knockoutOf,
   knockoutPlan,
   knockoutRounds,
   type CompetitionState,
@@ -168,8 +169,8 @@ export function OrderView() {
 /** The semi-final and the final steps of a group, as far as they're decided, and a tie that holds them up. */
 function Knockout({ group, current }: { group: GroupDef; current: Heat | null }) {
   const { state } = useComp();
-  const ko = state.format.knockout;
-  if (!ko || (!ko.semifinal && !ko.final)) return null;
+  const ko = knockoutOf(state, group.code);
+  if (!ko) return null;
   const plan = knockoutPlan(state, group.code);
   const { semi, finalStart } = knockoutRounds(state);
   const stageName = (h: Heat) => (h.round === semi ? "Halve finale" : `Finale · reeks ${h.round - finalStart! + 1}`);
@@ -178,7 +179,7 @@ function Knockout({ group, current }: { group: GroupDef; current: Heat | null })
     <div className="flex flex-col gap-2 border-t border-divider pt-3">
       <span className="px-1 text-sm font-semibold">{ko.semifinal && ko.final ? "Halve finale en finale" : ko.semifinal ? "Halve finale" : "Finale"}</span>
       {plan.heats.length === 0 && !plan.blocked && (
-        <span className="px-1 text-[0.8125rem] text-muted">De beste helft (minstens 3) gaat door zodra alle rondes van {group.name} geschoten zijn.</span>
+        <span className="px-1 text-[0.8125rem] text-muted">De beste helft ({ko.rules === "wsa" ? "naar boven afgerond, " : ""}minstens 3) gaat door zodra alle rondes van {group.name} geschoten zijn.</span>
       )}
       {plan.heats.map((h) => (
         <KnockoutHeat key={heatKey(h)} state={state} heat={h} title={stageName(h)} now={!!current && heatKey(current) === heatKey(h)} />

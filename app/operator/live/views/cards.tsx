@@ -22,6 +22,7 @@ import { achievableScores, passKey, type Heat } from "@/lib/scoring";
 import { Empty, Kbd, Panel, Pill } from "@/components/ui";
 import { useComp, useNav } from "../context";
 import { useAutoPhase } from "../phase";
+import { rosterClasses } from "./roster";
 import { heatTitle, useLineup } from "./scoring";
 import { FinishedBanner } from "./scoring-banners";
 
@@ -58,7 +59,7 @@ export function CardsView() {
   }
   const setup = heat ? setupFor(state, heat.groupCode, heat.round) : null;
   const allowed = setup ? achievableScores(setup) : new Set<number>();
-  /** Row-major: frame by frame, series 1 then 2, as on a scorecard. */
+  /** Row-major: frame by frame, series after series, as on a scorecard. */
   const cells = heat ? heat.phases[0].flatMap((_, row) => heat.phases.map((phase) => phase[row])) : [];
   const keyOf = (h: Heat, s: { entryId: string; knockdown: number }) => passKey(s.entryId, h.round, s.knockdown);
   const valueOf = (s: { entryId: string; knockdown: number }) => drafts[keyOf(heat!, s)] ?? passOf(state, s.entryId, heat!.round, s.knockdown)?.score;
@@ -219,8 +220,7 @@ export function CardsView() {
 
   const onLine = heatIndex !== null && schedule[heatIndex] === heat;
   const missing = openShooters(state, heat).length;
-  // Phone: narrower cells, so a short name still fits beside them.
-  const grid = "grid items-center gap-x-1.5 sm:gap-x-2 grid-cols-[1.5rem_minmax(0,1fr)_repeat(var(--series),3.5rem)_2.5rem] sm:grid-cols-[2.75rem_minmax(0,1fr)_repeat(var(--series),4.25rem)_3.25rem]";
+  const { grid, name, first } = rosterClasses(series);
   const saveLabel = finished
     ? "Op slot"
     : justSaved
@@ -267,9 +267,9 @@ export function CardsView() {
         <Panel className="min-h-0 overflow-auto px-2 py-1.5 sm:px-3 md:flex-1">
           <div className={`${grid} border-b border-divider px-1 py-2 text-xs font-semibold text-faint`} style={{ "--series": series } as CSSProperties}>
             <span>KD</span>
-            <span>Naam</span>
+            <span className={name}>Naam</span>
             {heat.phases.map((_, p) => (
-              <span key={p} className="text-center">
+              <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
                 {series === 1 ? "Punten" : `Reeks ${p + 1}`}
               </span>
             ))}
@@ -278,7 +278,7 @@ export function CardsView() {
           {heat.phases[0].map((spot, row) => (
             <div key={spot.entryId} className={`${grid} border-b border-divider px-1 py-1 last:border-b-0`} style={{ "--series": series } as CSSProperties}>
               <span className="text-sm font-semibold tabular-nums text-faint">{spot.lane}</span>
-              <span className="min-w-0">
+              <span className={`min-w-0 ${name}`}>
                 <span className="block truncate text-[0.9375rem] font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
                 <span className="block truncate text-[0.9375rem] font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
                 <span className="block text-xs text-muted">plaats {placeOf(spot.entryId)}</span>
@@ -311,7 +311,7 @@ export function CardsView() {
                       setTyping((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
                     }}
                     onKeyDown={(e) => onCellKey(e, row * series + p)}
-                    className={`h-11 w-full min-w-0 rounded-xl border-2 text-center text-xl font-semibold tabular-nums outline-none transition-colors focus:border-ink disabled:opacity-45 ${
+                    className={`h-11 w-full min-w-0 rounded-xl border-2 text-center text-xl font-semibold tabular-nums outline-none transition-colors focus:border-ink disabled:opacity-45 ${p === 0 ? first : ""} ${
                       bad ? "border-error bg-error-light text-error" : unsaved ? "border-yellow bg-yellow-light" : saved !== undefined ? "border-transparent bg-fill" : "border-border bg-background"
                     }`}
                   />

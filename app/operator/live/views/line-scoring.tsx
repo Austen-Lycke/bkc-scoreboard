@@ -24,6 +24,7 @@ import { formatClock, useNow } from "@/components/use-now";
 import { Panel, Pill } from "@/components/ui";
 import { useComp, useNav } from "../context";
 import { useStartBeurt } from "../phase";
+import { rosterClasses } from "./roster";
 import { heatTitle, useLineup } from "./scoring";
 import { AllShot, FinishedBanner, NextUp, PhaseDone } from "./scoring-banners";
 
@@ -145,14 +146,14 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
   const series = heat.phases.length;
   const groupTotals = entriesOfGroup(state, heat.groupCode).map((e) => entryTotal(state, e.entryId));
   const placeOf = (entryId: string) => 1 + groupTotals.filter((t) => t > entryTotal(state, entryId)).length;
-  const grid = "grid items-center gap-x-1.5 sm:gap-x-2 grid-cols-[1.5rem_minmax(0,1fr)_repeat(var(--series),3.5rem)_2.5rem] sm:grid-cols-[2.75rem_minmax(0,1fr)_repeat(var(--series),4.25rem)_3.25rem]";
+  const { grid, name, first } = rosterClasses(series);
   return (
     <Panel className="min-h-0 overflow-auto px-2 py-1.5 sm:px-3 md:flex-1">
       <div className={`${grid} border-b border-divider px-1 py-2 text-xs font-semibold text-faint`} style={{ "--series": series } as CSSProperties}>
         <span>KD</span>
-        <span>Naam</span>
+        <span className={name}>Naam</span>
         {heat.phases.map((_, p) => (
-          <span key={p} className="text-center">
+          <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
             {series === 1 ? "Punten" : `Reeks ${p + 1}`}
           </span>
         ))}
@@ -161,7 +162,7 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
       {heat.phases[0].map((spot, row) => (
         <div key={spot.entryId} className={`${grid} min-h-[3.25rem] border-b border-divider px-1 py-1 last:border-b-0`} style={{ "--series": series } as CSSProperties}>
           <span className="text-sm font-semibold tabular-nums text-faint">{spot.lane}</span>
-          <span className="min-w-0">
+          <span className={`min-w-0 ${name}`}>
             <span className="block truncate text-[0.9375rem] font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
             <span className="block truncate text-[0.9375rem] font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
             <span className="block text-xs text-muted">plaats {placeOf(spot.entryId)}</span>
@@ -169,7 +170,7 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
           {heat.phases.map((phase, p) => {
             const score = passOf(state, phase[row].entryId, heat.round, phase[row].knockdown)?.score;
             return (
-              <span key={p} className={`text-center text-xl font-semibold tabular-nums ${score === undefined ? "text-plate" : ""}`}>
+              <span key={p} className={`text-center text-xl font-semibold tabular-nums ${score === undefined ? "text-plate" : ""} ${p === 0 ? first : ""}`}>
                 {score ?? "–"}
               </span>
             );
@@ -187,8 +188,21 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
  * the break, which stops that countdown), as the TV only shows the line and its countdown while a
  * round is on. A series can end early, be paused and go on, or be shot again. "Volgende beurt" is the
  * next group of shooters: it asks first while series of this beurt are still to come.
+ * An afkamping uses it too, for its extra series: with a start of its own, as the phase stays put.
  */
-function LineControls({ heat, onNext, nextTitle }: { heat: Heat; onNext: (() => void) | null; nextTitle: string }) {
+export function LineControls({
+  heat,
+  onNext = null,
+  nextTitle = "",
+  onStart,
+  doneText = "Reeksen gedaan · de kaarten typ je in Kaarten",
+}: {
+  heat: Heat;
+  onNext?: (() => void) | null;
+  nextTitle?: string;
+  onStart?: (series: number) => void;
+  doneText?: string;
+}) {
   const { id, state, live } = useComp();
   const timing = state.format.timing;
   const timer = live?.seriesTimer?.heatKey === heatKey(heat) ? live.seriesTimer : null;
@@ -200,7 +214,7 @@ function LineControls({ heat, onNext, nextTitle }: { heat: Heat; onNext: (() => 
   const [asking, setAsking] = useState(false);
   const finished = state.status === "finished";
 
-  const start = (s: number) => void startBeurt(heat, { series: s });
+  const start = (s: number) => (onStart ? onStart(s) : void startBeurt(heat, { series: s }));
   /** Changes the timer as it is now in the database, so a double tap can't work on an old one. */
   const change = (next: (t: SeriesTimer, at: number) => SeriesTimer) =>
     updateLive(id, (current) => (current.seriesTimer?.heatKey === heatKey(heat) ? { seriesTimer: next(current.seriesTimer, Date.now()) } : {}));
@@ -287,7 +301,7 @@ function LineControls({ heat, onNext, nextTitle }: { heat: Heat; onNext: (() => 
             {series > 1 ? `, ${timing.recoverSeconds} s herstel` : ""}
           </span>
         ) : step.kind === "done" ? (
-          "Reeksen gedaan · de kaarten typ je in Kaarten"
+          doneText
         ) : (
           <span className="flex items-baseline gap-3">
             <span className={step.kind === "series" ? "" : "text-yellow"}>

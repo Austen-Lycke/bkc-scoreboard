@@ -14,7 +14,7 @@ import {
   roundTitle,
   standingsFor,
 } from "./derive";
-import { groupOfRank, setupFor, type CompetitionState } from "./state";
+import { groupOfRank, groupsOf, knockoutOf, setupFor, type CompetitionState } from "./state";
 
 /**
  * What the operator laptop shares beyond its event log, sent along with every sync: taps and typed
@@ -54,6 +54,8 @@ export interface PublicRank {
   code: string;
   name: string;
   complete: boolean;
+  /** The passes this group shoots, as indexes in `passLabels`: on a WSA day the juniors shoot fewer. */
+  columns: number[];
   /** Maximum score of each pass (aligned with `passLabels`): a "perfect" pass. */
   maxPasses: number[];
   rows: PublicRow[];
@@ -161,10 +163,12 @@ export function publicView(state: CompetitionState, live?: CompetitionLive | nul
   const ranks: PublicRank[] = groupsInShootingOrder(state)
     .map((group) => {
       const standings = standingsFor(state, group.code);
+      const own = new Set(passColumns(state, group.code).map((c) => `${c.round}:${c.knockdown}`));
       return {
         code: group.code,
         name: group.name,
         complete: standings.complete,
+        columns: passCols.flatMap((c, i) => (own.has(`${c.round}:${c.knockdown}`) ? [i] : [])),
         maxPasses: passCols.map((c) => maxPassScore(setupFor(state, group.code, c.round))),
         rows: standings.rows.map((row) => ({
           position: row.position,
@@ -246,7 +250,16 @@ export function publicView(state: CompetitionState, live?: CompetitionLive | nul
   const ko = state.format.knockout;
   const stages = [ko?.semifinal && "halve finale", ko?.final && "finale"].filter(Boolean).join(" en ");
   const unit = state.format.rotate ? "passages" : "reeksen";
-  const passNote = stages ? `${expectedPasses(state)} ${unit} per schutter, dan ${stages}` : `${expectedPasses(state)} ${unit} per schutter`;
+  // Not every group shoots them on a WSA day: "dan halve finale en finale (volwassenen)".
+  const groups = groupsOf(state);
+  const inKnockout = groups.filter((g) => knockoutOf(state, g.code));
+  const who = inKnockout.length < groups.length ? ` (${inKnockout.map((g) => g.name.toLowerCase()).join(", ")})` : "";
+  // "4 passages per schutter", or per group when they shoot a different number: "4 reeksen voor junior, 6 voor volwassenen".
+  const counts = groups.map((g) => expectedPasses(state, g.code));
+  const perShooter = counts.every((n) => n === counts[0])
+    ? `${counts[0]} ${unit} per schutter`
+    : groups.map((g, i) => `${counts[i]} ${i === 0 ? `${unit} ` : ""}voor ${g.name.toLowerCase()}`).join(", ");
+  const passNote = stages ? `${perShooter}, dan ${stages}${who}` : perShooter;
 
   return {
     competition: {
