@@ -11,7 +11,7 @@ const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const SHELL_PAGES = ["/operator/live", "/tv"];
 // Keep in step with MOTION_PIECES in app/tv/parts/motion.tsx. A new deploy (new VERSION) fetches them fresh.
-const MOTION = ["countdown", "pause", "podium", "logo"].map((p) => `/motion/${p}.json`);
+const MOTION = ["pause", "podium"].map((p) => `/motion/${p}.json`);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

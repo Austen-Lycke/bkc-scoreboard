@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
  * The TV's pre-made motion pieces: Lottie files made in EffectCraft (designs/motion/bkc-tv-motion.ecproj),
  * exported to public/motion. Graphics only: every word and number on top stays HTML in the TV font.
  */
-export const MOTION_PIECES = ["countdown", "pause", "podium", "logo"] as const;
+export const MOTION_PIECES = ["pause", "podium"] as const;
 export type MotionPiece = (typeof MOTION_PIECES)[number];
 
 const loaded = new Map<MotionPiece, Promise<object | null>>();
@@ -36,10 +36,10 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 /**
  * Plays a piece in step with the clock: the frame on screen is the time since `startAt` (ms), so the
  * motion lines up with the sounds and with what the operator started, also on a TV that opens halfway.
- * Before `startAt` nothing shows; after the end the last frame stays, or with `loop` it starts over.
+ * Before `startAt` nothing shows; after the end the last frame stays.
  * Fills its box (the piece's own aspect ratio, centred). Nothing at all with reduced motion.
  */
-export function Motion({ piece, startAt, loop = false, className = "" }: { piece: MotionPiece; startAt: number; loop?: boolean; className?: string }) {
+export function Motion({ piece, startAt, className = "" }: { piece: MotionPiece; startAt: number; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -55,8 +55,8 @@ export function Motion({ piece, startAt, loop = false, className = "" }: { piece
       const step = () => {
         const frame = ((Date.now() - startAt) / 1000) * anim!.frameRate;
         el.style.visibility = frame < 0 ? "hidden" : "";
-        anim!.goToAndStop(loop ? Math.max(0, frame) % anim!.totalFrames : Math.min(Math.max(0, frame), last), true);
-        if (loop || frame < last) raf = requestAnimationFrame(step);
+        anim!.goToAndStop(Math.min(Math.max(0, frame), last), true);
+        if (frame < last) raf = requestAnimationFrame(step);
       };
       step();
     });
@@ -65,6 +65,6 @@ export function Motion({ piece, startAt, loop = false, className = "" }: { piece
       cancelAnimationFrame(raf);
       anim?.destroy();
     };
-  }, [piece, startAt, loop]);
+  }, [piece, startAt]);
   return <div ref={box} aria-hidden className={`pointer-events-none motion-reduce:hidden ${className}`} />;
 }

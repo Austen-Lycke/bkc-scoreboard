@@ -23,7 +23,7 @@ import { useLocalCompetition } from "@/lib/offline/store";
 import { useQueryParam } from "@/lib/offline/url";
 import { HeatProgress } from "@/components/heat-progress";
 import { CLUB_TIME_ZONE } from "@/components/public/format";
-import { Centered, Stage, TopBar } from "./parts/frame";
+import { Centered, CornerClock, Stage, TopBar } from "./parts/frame";
 import { firstUpOf, LiveHeat, LiveLine } from "./parts/heat";
 import { usePreloadMotion } from "./parts/motion";
 import { Pause, Warmup } from "./parts/pause";
@@ -45,7 +45,7 @@ export function TvApp() {
         <Screen state={local.state} live={local.live} />
       ) : (
         <>
-          <TopBar name="" />
+          <CornerClock />
           <Centered
             mark
             title="BKC Wedstrijden"
@@ -150,7 +150,8 @@ function Screen({ state, live }: { state: CompetitionState; live: LiveRecord | u
 
   return (
     <>
-      {!board && (
+      {state.status === "prepared" && <CornerClock />}
+      {!board && state.status !== "prepared" && (
         <TopBar
           name={comp.name}
           phase={shooting ? null : PHASE_LABEL[state.status]}

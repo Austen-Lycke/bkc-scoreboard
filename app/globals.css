@@ -79,11 +79,122 @@
   --radius-row: 0.875rem;
   /* The TV's 3-2-1: each number springs in. */
   --animate-count-pop: count-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  /* The same with a plate (parts/start-countdown): up at its foot, down again just before the next second. */
+  --animate-count-plate: count-plate 1s linear both;
+  --animate-count-plate-last: count-plate-last 1s linear both;
+  --animate-count-ring: count-ring 0.6s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+  /* "Start!": the plate of the 1 grows into a yellow screen, the word lands, and it all slides off (1.3 s in all). */
+  --animate-go-grow: go-grow 0.28s cubic-bezier(0.25, 0.1, 0.4, 1) both;
+  --animate-go-ink: go-ink 0.28s step-end both;
+  --animate-go-word: go-word 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  --animate-go-leave: go-leave 1.3s linear both;
   /* The TV's pause sting (parts/timer): the words appear while the yellow band covers them; the delay is set inline. */
   --animate-sting-reveal: sting-reveal 0.1s both;
   /* The TV's podium (parts/podium): third, second, then the winner, who lands bigger. Delays inline. */
   --animate-podium-in: podium-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
   --animate-podium-win: podium-win 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+}
+
+@keyframes count-plate {
+  0% {
+    transform: perspective(90rem) rotateX(80deg);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  14% {
+    transform: perspective(90rem) rotateX(-9deg);
+    animation-timing-function: ease-in-out;
+  }
+  23% {
+    transform: perspective(90rem) rotateX(4deg);
+    animation-timing-function: ease-in-out;
+  }
+  32%,
+  86% {
+    transform: perspective(90rem) rotateX(0deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  100% {
+    transform: perspective(90rem) rotateX(88deg);
+  }
+}
+
+@keyframes count-plate-last {
+  0% {
+    transform: perspective(90rem) rotateX(80deg);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  14% {
+    transform: perspective(90rem) rotateX(-9deg);
+    animation-timing-function: ease-in-out;
+  }
+  23% {
+    transform: perspective(90rem) rotateX(4deg);
+    animation-timing-function: ease-in-out;
+  }
+  32%,
+  100% {
+    transform: perspective(90rem) rotateX(0deg);
+  }
+}
+
+@keyframes count-ring {
+  0%,
+  18% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  19% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+@keyframes go-grow {
+  from {
+    clip-path: circle(23rem at 60rem 35rem);
+  }
+  to {
+    clip-path: circle(72rem at 60rem 35rem);
+  }
+}
+
+@keyframes go-ink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes go-word {
+  from {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* The slant of the board's own yellow clock box. */
+@keyframes go-leave {
+  0%,
+  72% {
+    clip-path: polygon(-6% 0, 130% 0, 130% 100%, -18% 100%);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1);
+  }
+  100% {
+    clip-path: polygon(118% 0, 130% 0, 130% 100%, 106% 100%);
+  }
 }
 
 @keyframes podium-in {
