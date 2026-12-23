@@ -21,6 +21,7 @@ import { achievableScores, passKey, type Heat } from "@/lib/scoring";
 import { Empty, Panel, Pill } from "@/components/ui";
 import { useComp, useNav } from "../context";
 import { useAutoPhase } from "../phase";
+import { rosterClasses } from "./roster";
 import { heatTitle, useLineup } from "./scoring";
 import { FinishedBanner } from "./scoring-banners";
 
@@ -57,7 +58,7 @@ export function CardsView() {
   }
   const setup = heat ? setupFor(state, heat.groupCode, heat.round) : null;
   const allowed = setup ? achievableScores(setup) : new Set<number>();
-  /** Row-major: frame by frame, series 1 then 2, as on a scorecard. */
+  /** Row-major: frame by frame, series after series, as on a scorecard. */
   const cells = heat ? heat.phases[0].flatMap((_, row) => heat.phases.map((phase) => phase[row])) : [];
   const keyOf = (h: Heat, s: { entryId: string; knockdown: number }) => passKey(s.entryId, h.round, s.knockdown);
   const valueOf = (s: { entryId: string; knockdown: number }) => drafts[keyOf(heat!, s)] ?? passOf(state, s.entryId, heat!.round, s.knockdown)?.score;
@@ -207,8 +208,7 @@ export function CardsView() {
 
   const lineHeat = heatIndex !== null ? schedule[heatIndex] : null;
   const scores = [...allowed].sort((x, y) => x - y);
-  const grid =
-    "grid items-center gap-x-2 grid-cols-[1.75rem_minmax(0,1fr)_repeat(var(--series),3.75rem)_2.75rem] sm:gap-x-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_repeat(var(--series),5.5rem)_4.5rem]";
+  const { grid, name, first } = rosterClasses(series, "cards");
   const saveLabel = finished
     ? "Op slot"
     : justSaved
@@ -273,9 +273,9 @@ export function CardsView() {
         <Panel className="overflow-hidden md:flex md:min-h-0 md:flex-col">
           <div className={`${grid} border-b border-divider bg-background px-4 py-3 text-[0.8125rem] font-semibold text-muted sm:px-6`} style={{ "--series": series } as CSSProperties}>
             <span>KD</span>
-            <span>Schutter</span>
+            <span className={name}>Schutter</span>
             {heat.phases.map((_, p) => (
-              <span key={p} className="text-center">
+              <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
                 {series === 1 ? "Punten" : `Reeks ${p + 1}`}
               </span>
             ))}
@@ -287,7 +287,7 @@ export function CardsView() {
               return (
                 <div key={spot.entryId} className={`${grid} border-b border-divider px-4 py-2 last:border-b-0 sm:px-6`} style={{ "--series": series } as CSSProperties}>
                   <span className="text-base font-semibold tabular-nums text-muted">{spot.lane}</span>
-                  <span className="min-w-0">
+                  <span className={`min-w-0 ${name}`}>
                     <span className="block truncate text-lg font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
                     <span className="block truncate text-base font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
                     <span className="block text-xs text-muted">plaats {placeOf(spot.entryId)} · totaal {total(spot.entryId)}</span>
@@ -320,7 +320,7 @@ export function CardsView() {
                           setTyping((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
                         }}
                         onKeyDown={(e) => onCellKey(e, row * series + p)}
-                        className={`h-12 w-full min-w-0 rounded-xl border-2 text-center text-[1.375rem] font-semibold tabular-nums outline-none transition-colors focus:border-ink focus:bg-yellow-light focus:ring-4 focus:ring-yellow disabled:opacity-45 sm:h-14 sm:text-[1.625rem] ${
+                        className={`h-12 w-full min-w-0 rounded-xl border-2 text-center text-[1.375rem] font-semibold tabular-nums outline-none transition-colors focus:border-ink focus:bg-yellow-light focus:ring-4 focus:ring-yellow disabled:opacity-45 sm:h-14 sm:text-[1.625rem] ${p === 0 ? first : ""} ${
                           bad
                             ? "border-error bg-error-light text-error"
                             : unsaved

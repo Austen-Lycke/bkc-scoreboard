@@ -80,8 +80,10 @@ export const eventPayloads = {
       .min(2)
       .max(MAX_SHOOTOFF)
       .refine((ids) => new Set(ids).size === ids.length, "Dubbele schutter in afkamping"),
-    calls: z.array(z.object({ targetId: z.string().max(40), points: z.number().int().min(0).max(100) })).min(1).max(MAX_SHOOTOFF),
+    calls: z.array(z.object({ targetId: z.string().max(40), points: z.number().int().min(0).max(100) })).max(MAX_SHOOTOFF),
     results: z.record(z.uuid(), z.array(z.boolean()).max(MAX_SHOOTOFF)),
+    /** An extra series (WSA) instead of called targets: the points of each shooter; no calls or results. */
+    scores: z.record(z.uuid(), z.number().int().min(0).max(1000)).optional(),
   }),
   "shootoff.cleared": z.object({ iterationId: z.uuid() }),
   /**

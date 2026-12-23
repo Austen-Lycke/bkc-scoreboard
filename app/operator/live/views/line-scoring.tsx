@@ -25,6 +25,7 @@ import { formatClock, useNow } from "@/components/use-now";
 import { Panel, Pill } from "@/components/ui";
 import { useComp, useNav } from "../context";
 import { setPhase, useStartBeurt } from "../phase";
+import { rosterClasses } from "./roster";
 import { heatTitle, useLineup } from "./scoring";
 import { AllShot, FinishedBanner, PhaseDone, StepCard } from "./scoring-banners";
 
@@ -106,7 +107,7 @@ export function LineView() {
  * next series. Starting it moves the phase to the round (out of the warmup or the break, which stops
  * that countdown). A series can end early, be paused and go on, or be shot again.
  */
-function useLineTimer(heat: Heat) {
+function useLineTimer(heat: Heat, onStart?: (series: number) => void) {
   const { id, state, live } = useComp();
   const timing = state.format.timing;
   const timer = live?.seriesTimer?.heatKey === heatKey(heat) ? live.seriesTimer : null;
@@ -116,7 +117,7 @@ function useLineTimer(heat: Heat) {
   // It starts at the first series whose cards aren't all in yet; the others stay within reach.
   const from = Math.max(1, heat.phases.findIndex((phase) => phase.some((s) => !passOf(state, s.entryId, heat.round, s.knockdown))) + 1);
   const startBeurt = useStartBeurt();
-  const start = (s: number) => void startBeurt(heat, { series: s });
+  const start = (s: number) => (onStart ? onStart(s) : void startBeurt(heat, { series: s }));
   /** Changes the timer as it is now in the database, so a double tap can't work on an old one. */
   const change = (next: (t: SeriesTimer, at: number) => SeriesTimer) =>
     updateLive(id, (current) => (current.seriesTimer?.heatKey === heatKey(heat) ? { seriesTimer: next(current.seriesTimer, Date.now()) } : {}));
@@ -124,6 +125,121 @@ function useLineTimer(heat: Heat) {
   const paused = step?.kind === "paused";
   const running = !!step && !done && !paused;
   return { timing, step, series, from, start, change, done, paused, running };
+}
+
+type LineTimer = ReturnType<typeof useLineTimer>;
+
+const seriesName = (series: number, s: number) => (series === 1 ? "Reeks" : `Reeks ${s}`);
+
+/** A series running or paused: the card turns ink with the clock the TV shows. `last` says what follows the last series. */
+function TimerCard({ heat, timer, last }: { heat: Heat; timer: LineTimer; last: string }) {
+  const { state } = useComp();
+  const { timing, step, series, start, change, paused } = timer;
+  if (!timing || !step) return null;
+  const finished = state.status === "finished";
+  const nameOf = (s: number) => seriesName(series, s);
+  const s = step.kind === "recover" ? step.next : step.kind === "done" ? series : step.series;
+  const label =
+    step.kind === "ready"
+      ? step.recover
+        ? `Herstel · ${nameOf(step.series).toLowerCase()} start zo`
+        : "Aftellen op TV"
+      : step.kind === "recover"
+        ? `Herstel · ${nameOf(step.next).toLowerCase()} start zo`
+        : step.kind === "paused"
+          ? `Gepauzeerd · ${nameOf(step.series).toLowerCase()}`
+          : `${nameOf(s)}${series > 1 ? ` van ${series}` : ""} · loopt op TV`;
+  const clock = step.kind === "ready" ? String(step.left) : step.kind === "done" ? "" : formatClock(step.left);
+  const share = step.kind === "series" || step.kind === "paused" || step.kind === "recover" ? 1 - step.left / step.total : 0;
+  const after =
+    step.kind === "paused"
+      ? "Hervatten telt eerst 3-2-1 af op de TV."
+      : s < series
+        ? `Daarna ${timing.recoverSeconds} s herstel, dan start reeks ${s + 1} vanzelf.`
+        : last;
+  return (
+    <section
+      aria-label="Reekstimer"
+      className={`flex flex-wrap items-center gap-x-8 gap-y-5 rounded-[1.5rem] px-6 py-6 text-white sm:px-8 ${paused ? "bg-[#4a4a46]" : "bg-ink"}`}
+    >
+      <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-2">
+        <span className={`text-[0.8125rem] font-bold uppercase tracking-[0.12em] ${paused ? "text-white/80" : "text-yellow"}`}>{label}</span>
+        <span className="text-[4.5rem] font-bold leading-[0.95] tracking-[-0.03em] tabular-nums sm:text-[5.5rem]">{clock}</span>
+        <span aria-hidden className="mt-1 h-2 max-w-[26rem] overflow-hidden rounded-full bg-white/15">
+          <span className="block h-full rounded-full bg-yellow" style={{ width: `${Math.round(share * 100)}%` }} />
+        </span>
+        <span className="text-sm text-white/70">{after}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {paused ? (
+          <>
+            <Pill tone="yellow" size="xl" onClick={() => change((tm, at) => resumeTimer(timing, series, tm, at))}>
+              <span aria-hidden>▶</span> Hervatten
+            </Pill>
+            {heat.phases.map((_, p) => (
+              <Pill key={p} tone="on-ink" size="lg" disabled={finished} onClick={() => start(p + 1)}>
+                {nameOf(p + 1)} opnieuw
+              </Pill>
+            ))}
+          </>
+        ) : (
+          <>
+            <Pill tone="on-ink" size="xl" onClick={() => change((tm, at) => (tm.pausedAt ? tm : pauseTimer(tm, at)))}>
+              <PauseIcon /> Pauzeren
+            </Pill>
+            {step.kind === "series" && (
+              <Pill
+                tone="yellow"
+                size="xl"
+                // The series shown on the button: a second tap must not end the next one too.
+                onClick={() => {
+                  const shown = s;
+                  return change((tm, at) => {
+                    const current = timerStep(timing, series, tm, at);
+                    return current.kind === "series" && current.series === shown ? endSeries(timing, series, tm, at) : tm;
+                  });
+                }}
+              >
+                {step.series < series ? `Naar reeks ${step.series + 1} →` : "Reeks beëindigen"}
+              </Pill>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The extra series of an afkamping (WSA): the same card and clock as a beurt, with a start of its own, as the phase stays put. */
+export function ShootoffTimer({ heat, onStart }: { heat: Heat; onStart: (series: number) => void }) {
+  const t = useLineTimer(heat, onStart);
+  const { timing, step, start, done } = t;
+  if (!timing) return null;
+  if (!step)
+    return (
+      <StepCard
+        title="Iedereen aan zijn kader? Start de extra reeks."
+        sub={`De TV telt 3-2-1 af · 1 reeks van ${formatClock(timing.seriesSeconds)}`}
+        actions={
+          <Pill tone="yellow" size="xl" onClick={() => start(1)}>
+            <span aria-hidden>▶</span> Start reeks
+          </Pill>
+        }
+      />
+    );
+  if (done)
+    return (
+      <StepCard
+        title="Reeks gedaan · typ de punten van de kaarten"
+        sub="De meeste punten wint. De TV toont ze zodra je ze typt."
+        actions={
+          <button type="button" onClick={() => start(1)} className="cursor-pointer text-sm font-semibold underline underline-offset-4">
+            Reeks opnieuw
+          </button>
+        }
+      />
+    );
+  return <TimerCard heat={heat} timer={t} last="Daarna typ je de punten van de kaarten." />;
 }
 
 /**
@@ -147,12 +263,12 @@ function LineLayout({
 }) {
   const { id, state } = useComp();
   const t = useLineTimer(heat);
-  const { timing, step, series, from, start, change, done, paused, running } = t;
+  const { timing, step, series, from, start, done, paused, running } = t;
   const [asking, setAsking] = useState(false);
   const finished = state.status === "finished";
   // The series can end by themselves while it asks: then there's nothing left to confirm.
   const confirming = asking && (running || paused);
-  const nameOf = (s: number) => (series === 1 ? "Reeks" : `Reeks ${s}`);
+  const nameOf = (s: number) => seriesName(series, s);
   const tryNext = onNext && (() => (running || paused ? setAsking(true) : onNext()));
   // Where "Volgende beurt" is the next step, it's the yellow button of the card, not a second one at the side.
   const nextIsStep = !!onNext && state.status !== "prepared" && (!timing || done);
@@ -225,77 +341,7 @@ function LineLayout({
       />
     );
   } else {
-    // Running or paused: the card turns ink with the clock the TV shows.
-    const s = step.kind === "recover" ? step.next : step.kind === "done" ? series : step.series;
-    const label =
-      step.kind === "ready"
-        ? step.recover
-          ? `Herstel · ${nameOf(step.series).toLowerCase()} start zo`
-          : "Aftellen op TV"
-        : step.kind === "recover"
-          ? `Herstel · ${nameOf(step.next).toLowerCase()} start zo`
-          : step.kind === "paused"
-            ? `Gepauzeerd · ${nameOf(step.series).toLowerCase()}`
-            : `${nameOf(s)}${series > 1 ? ` van ${series}` : ""} · loopt op TV`;
-    const clock = step.kind === "ready" ? String(step.left) : step.kind === "done" ? "" : formatClock(step.left);
-    const share = step.kind === "series" || step.kind === "paused" || step.kind === "recover" ? 1 - step.left / step.total : 0;
-    const after =
-      step.kind === "paused"
-        ? "Hervatten telt eerst 3-2-1 af op de TV."
-        : s < series
-          ? `Daarna ${timing.recoverSeconds} s herstel, dan start reeks ${s + 1} vanzelf.`
-          : "Daarna is deze beurt gedaan.";
-    card = (
-      <section
-        aria-label="Reekstimer"
-        className={`flex flex-wrap items-center gap-x-8 gap-y-5 rounded-[1.5rem] px-6 py-6 text-white sm:px-8 ${paused ? "bg-[#4a4a46]" : "bg-ink"}`}
-      >
-        <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-2">
-          <span className={`text-[0.8125rem] font-bold uppercase tracking-[0.12em] ${paused ? "text-white/80" : "text-yellow"}`}>{label}</span>
-          <span className="text-[4.5rem] font-bold leading-[0.95] tracking-[-0.03em] tabular-nums sm:text-[5.5rem]">{clock}</span>
-          <span aria-hidden className="mt-1 h-2 max-w-[26rem] overflow-hidden rounded-full bg-white/15">
-            <span className="block h-full rounded-full bg-yellow" style={{ width: `${Math.round(share * 100)}%` }} />
-          </span>
-          <span className="text-sm text-white/70">{after}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {paused ? (
-            <>
-              <Pill tone="yellow" size="xl" onClick={() => change((tm, at) => resumeTimer(timing, series, tm, at))}>
-                <span aria-hidden>▶</span> Hervatten
-              </Pill>
-              {heat.phases.map((_, p) => (
-                <Pill key={p} tone="on-ink" size="lg" disabled={finished} onClick={() => start(p + 1)}>
-                  {nameOf(p + 1)} opnieuw
-                </Pill>
-              ))}
-            </>
-          ) : (
-            <>
-              <Pill tone="on-ink" size="xl" onClick={() => change((tm, at) => (tm.pausedAt ? tm : pauseTimer(tm, at)))}>
-                <PauseIcon /> Pauzeren
-              </Pill>
-              {step.kind === "series" && (
-                <Pill
-                  tone="yellow"
-                  size="xl"
-                  // The series shown on the button: a second tap must not end the next one too.
-                  onClick={() => {
-                    const shown = s;
-                    return change((tm, at) => {
-                      const current = timerStep(timing, series, tm, at);
-                      return current.kind === "series" && current.series === shown ? endSeries(timing, series, tm, at) : tm;
-                    });
-                  }}
-                >
-                  {step.series < series ? `Naar reeks ${step.series + 1} →` : "Reeks beëindigen"}
-                </Pill>
-              )}
-            </>
-          )}
-        </div>
-      </section>
-    );
+    card = <TimerCard heat={heat} timer={t} last="Daarna is deze beurt gedaan." />;
   }
 
   return (
@@ -420,8 +466,7 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
   const series = heat.phases.length;
   const groupTotals = entriesOfGroup(state, heat.groupCode).map((e) => entryTotal(state, e.entryId));
   const placeOf = (entryId: string) => 1 + groupTotals.filter((t) => t > entryTotal(state, entryId)).length;
-  const grid =
-    "grid items-center gap-x-2 grid-cols-[1.75rem_minmax(0,1fr)_repeat(var(--series),3rem)_3rem_2.5rem] sm:gap-x-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_repeat(var(--series),5rem)_4.5rem_4rem]";
+  const { grid, name, first } = rosterClasses(series, "line");
   return (
     <Panel className="overflow-hidden md:landscape:flex md:landscape:min-h-0 md:landscape:flex-col">
       <div
@@ -429,9 +474,9 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
         style={{ "--series": series } as CSSProperties}
       >
         <span>KD</span>
-        <span>Op de lijn</span>
+        <span className={name}>Op de lijn</span>
         {heat.phases.map((_, p) => (
-          <span key={p} className="text-center">
+          <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
             {series === 1 ? "Punten" : `Reeks ${p + 1}`}
           </span>
         ))}
@@ -446,14 +491,14 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
             style={{ "--series": series } as CSSProperties}
           >
             <span className="text-base font-semibold tabular-nums text-muted">{spot.lane}</span>
-            <span className="min-w-0">
+            <span className={`min-w-0 ${name}`}>
               <span className="block truncate text-lg font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
               <span className="block truncate text-base font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
             </span>
             {heat.phases.map((phase, p) => {
               const score = passOf(state, phase[row].entryId, heat.round, phase[row].knockdown)?.score;
               return (
-                <span key={p} className={`text-center text-xl font-semibold tabular-nums ${score === undefined ? "text-plate" : ""}`}>
+                <span key={p} className={`text-center text-xl font-semibold tabular-nums ${score === undefined ? "text-plate" : ""} ${p === 0 ? first : ""}`}>
                   {score ?? "–"}
                 </span>
               );

@@ -47,7 +47,7 @@ export function Standings({ view, isLive, onLine }: { view: PublicView; isLive: 
   const status = comp.status;
   // In a break `current` is the first heat after it: everything of the rounds before is shot.
   const doneRounds = status === "break" && current ? current.round - 1 : 0;
-  const donePasses = view.passRounds.filter((r) => r <= doneRounds).length;
+  const donePasses = rank.columns.filter((i) => view.passRounds[i] <= doneRounds).length;
   const title =
     status === "finished"
       ? "Uitslag"
@@ -56,7 +56,7 @@ export function Standings({ view, isLive, onLine }: { view: PublicView; isLive: 
         : doneRounds > 0
           ? `Voorlopige stand na ronde ${doneRounds}`
           : "Voorlopige stand";
-  const note = doneRounds > 0 ? `${donePasses} van ${view.passLabels.length} ${view.passUnit}` : view.passNote;
+  const note = doneRounds > 0 ? `${donePasses} van ${rank.columns.length} ${view.passUnit}` : view.passNote;
 
   return (
     <section className="flex min-w-0 flex-[2_1_32rem] flex-col gap-4 rounded-card border-2 border-border bg-surface px-[clamp(1rem,3cqw,2rem)] pb-[clamp(1.25rem,3cqw,1.75rem)] pt-[clamp(1.25rem,3cqw,1.875rem)]">
@@ -174,18 +174,22 @@ function Rows({
               {next && <span className="rounded-pill bg-fill px-2 py-0.5 text-xs font-bold">Hierna</span>}
               {!shooting && !next && tag && <span className="text-[0.8125rem] font-semibold text-muted">{tag}</span>}
             </div>
-            <div className="flex flex-none gap-[0.3125rem]">
-              {row.passes.map((p, i) => (
-                <span
-                  key={i}
-                  title={`${view.passLabels[i]}${p === null ? "" : `: ${p}`}`}
-                  className="box-border size-3 rounded-full border-2"
-                  style={{
-                    background: i === now ? "var(--yellow)" : p === null ? "transparent" : "var(--ink)",
-                    borderColor: i === now || p !== null ? "var(--ink)" : "var(--plate)",
-                  }}
-                />
-              ))}
+            {/* A WSA day can take 16 series: on a phone they wrap, so the name keeps its room. */}
+            <div className="flex flex-none gap-[0.3125rem] max-md:max-w-[6.5rem] max-md:flex-wrap max-md:justify-end">
+              {rank.columns.map((i) => {
+                const p = row.passes[i];
+                return (
+                  <span
+                    key={i}
+                    title={`${view.passLabels[i]}${p === null ? "" : `: ${p}`}`}
+                    className="box-border size-3 rounded-full border-2"
+                    style={{
+                      background: i === now ? "var(--yellow)" : p === null ? "transparent" : "var(--ink)",
+                      borderColor: i === now || p !== null ? "var(--ink)" : "var(--plate)",
+                    }}
+                  />
+                );
+              })}
             </div>
             <span className={`w-11 flex-none text-right text-[clamp(1.25rem,1.8cqw,1.5rem)] font-semibold tracking-[-0.03em] ${row.withdrawn ? "text-faint" : ""}`}>
               {shot ? row.total : "–"}

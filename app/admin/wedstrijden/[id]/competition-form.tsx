@@ -21,8 +21,11 @@ export function CompetitionForm({
     location: string;
     countsForSeason: boolean;
     setupIds: Record<string, string>;
-    /** A WSA day: its line, its two round variants and the optional knockout. Null: the Spanish day. */
-    wsa: { lanes: number; round1: string; round2: string; semifinal: boolean; final: boolean } | null;
+    /**
+     * A WSA day: its line, its two round variants and the optional knockout. Null: the Spanish day.
+     * `oldRules`: made before the day followed the WSA rulebook; saving it before the start switches it.
+     */
+    wsa: { lanes: number; oldRules: boolean; round1: string; round2: string; semifinal: boolean; final: boolean } | null;
     /** The operator laptop holding this competition: short id and last sync. */
     device: { id: string; lastSeen: string | null } | null;
   };
@@ -89,20 +92,28 @@ export function CompetitionForm({
               Schutters tegelijk
               <input name="lanes" type="number" min={1} max={30} inputMode="numeric" disabled={started} defaultValue={wsa.lanes} className={fieldClass} />
             </label>
-            {(["round1", "round2"] as const).map((round, i) => (
-              <div key={round} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3">
-                <span className="text-sm font-semibold">Ronde {i + 1}</span>
+            {(["round1", "round2"] as const).map((key, i) => (
+              <div key={key} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3">
+                <span className="text-sm font-semibold">
+                  Ronde {i + 1}
+                </span>
                 <div role="group" aria-label={`Opstelling ronde ${i + 1}`} className="flex flex-wrap gap-1">
                   {setups
                     .filter((s) => s.id.startsWith("wsa_"))
                     .map((s) => (
-                      <Chip key={s.id} on={wsa[round] === s.id} disabled={started} title={s.title} onClick={() => (setWsa({ ...wsa, [round]: s.id }), clear())}>
+                      <Chip key={s.id} on={wsa[key] === s.id} disabled={started} title={s.title} onClick={() => (setWsa({ ...wsa, [key]: s.id }), clear())}>
                         {s.name}
                       </Chip>
                     ))}
                 </div>
               </div>
             ))}
+            {!wsa.oldRules && (
+              <p className="text-[0.8125rem] text-muted">Volgens het WSA-reglement: ronde 1 is 4 reeksen voor iedereen, ronde 2 is 2 reeksen voor de volwassenen.</p>
+            )}
+            {wsa.oldRules && !started && (
+              <p className="text-[0.8125rem] font-semibold">Deze wedstrijd volgt nog de oude regels. Klik op Opslaan om ze volgens het WSA-reglement te zetten.</p>
+            )}
             <p className="text-[0.8125rem] text-muted">Halve finale en finale schieten op de opstelling van ronde 2. De wedstrijdleiding kan ze op de dag nog aan- of uitzetten.</p>
             <Switch on={wsa.semifinal} onChange={(on) => !started && (setWsa({ ...wsa, semifinal: on }), clear())} className="font-semibold">
               Halve finale

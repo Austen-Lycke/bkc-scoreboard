@@ -2,7 +2,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CompetitionEvent, EventPayload, EventType } from "@/lib/competition";
 import { getDb, schema } from "@/lib/db";
-import { DEFAULT_RANKS, SPANISH_KNOCKDOWN } from "@/lib/scoring";
+import { DEFAULT_RANKS, SPANISH_KNOCKDOWN, wsaFormat } from "@/lib/scoring";
 import { applySync } from "./sync";
 
 const { competitions, passes, seasons } = schema;
@@ -194,5 +194,25 @@ describe("applySync (database)", () => {
     // Another device can't overwrite them without taking over.
     expect((await sync([], { deviceId: "laptop-b", live: live({}, "2026-11-07T10:00:13.000Z") })).kind).toBe("lease");
     expect((await competition()).live?.drafts).not.toEqual({});
+  });
+
+  it("stores a WSA day: 4 series in round 1, and an afkamping as an extra series", async () => {
+    await getDb().update(competitions).set({ format: wsaFormat(DEFAULT_RANKS) }).where(eq(competitions.id, competitionId));
+    const { make } = makeEvents();
+    const { entryIds, events } = checkIns(make);
+    const series = entryIds.flatMap((entryId) =>
+      [1, 2, 3, 4].map((knockdown) => make("pass.recorded", { entryId, round: 1, knockdown, hits: [], score: 20 })),
+    );
+    const extra = make("shootoff.recorded", {
+      iterationId: crypto.randomUUID(),
+      rankCode: "volwassenen",
+      participants: entryIds,
+      calls: [],
+      results: {},
+      scores: { [entryIds[0]]: 40, [entryIds[1]]: 30 },
+    });
+    expect(await sync([...events, ...series, extra])).toMatchObject({ kind: "ok", invalid: [] });
+    expect(await passRows()).toHaveLength(8);
+    expect(await getDb().select().from(schema.shootoffIterations)).toHaveLength(1);
   });
 });

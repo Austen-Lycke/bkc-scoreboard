@@ -11,6 +11,19 @@ export function advanceCount(n: number, min = 3): number {
   return n <= min ? n : Math.max(min, Math.floor(n / 2));
 }
 
+/** WSA: the best half goes on, an odd field rounded up; never fewer than `min`. */
+export function advanceCountWsa(n: number, min = 3): number {
+  return n <= min ? n : Math.max(min, Math.ceil(n / 2));
+}
+
+/** WSA rules, art. 2.5: who shoots each final series. The series with 3 decides third place, the one with 2 the winner. */
+export const WSA_FINAL_STEPS = [30, 20, 10, 8, 6, 4, 3, 2] as const;
+
+/** How many shoot the next final series after one with `n`: the next step below `n`, or null after the last one. */
+export function nextFinalStep(n: number): number | null {
+  return WSA_FINAL_STEPS.find((step) => step < n) ?? null;
+}
+
 /** How many drop out after a final series with `n` left: `drop`, but never fewer left than the podium. */
 export function dropCount(n: number, drop = 2, podium = 3): number {
   return Math.max(0, Math.min(drop, n - podium));
@@ -29,6 +42,16 @@ export function rankByTotal(ids: readonly string[], total: (id: string) => numbe
     else groups.push([id]);
   }
   return groups.flatMap((g) => resolveTie(g, shootoffs));
+}
+
+/** The first `keep` of a ranking go on, along with everyone level with the last of them (WSA: the cut to the semi-final). */
+export function cutWithTies(ranked: readonly string[][], keep: number): string[] {
+  const through: string[] = [];
+  for (const group of ranked) {
+    if (through.length >= keep) break;
+    through.push(...group);
+  }
+  return through;
 }
 
 /**

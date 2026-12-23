@@ -5,10 +5,16 @@ import {
   competitionProgress,
   competitionSchedule,
   entriesOfGroup,
+  heatKey,
   knockoutPlan,
   passColumns,
   passLabel,
   pendingShootoffs,
+  platePoints,
+  publicView,
+  setupFor,
+  shootoffHeat,
+  shootoffSetup,
   standingsFor,
   undoActions,
   type CompetitionEvent,
@@ -31,9 +37,9 @@ function makeLog(snapshot: CompetitionSnapshot) {
 
 /**
  * Scores the schedule heat by heat until `stop` says so or nothing is left. `score` gives the typed
- * score of a series (it must be possible on that round's variant).
+ * score of a series (it must be possible on that series' variant).
  */
-function play(log: ReturnType<typeof makeLog>, score: (entryId: string, round: number) => number, stop: (s: CompetitionState) => boolean = () => false) {
+function play(log: ReturnType<typeof makeLog>, score: (entryId: string, round: number, series: number) => number, stop: (s: CompetitionState) => boolean = () => false) {
   for (let guard = 0; guard < 200; guard++) {
     const state = log.state();
     if (stop(state)) return state;
@@ -41,7 +47,7 @@ function play(log: ReturnType<typeof makeLog>, score: (entryId: string, round: n
     if (progress.heatIndex === null) return state;
     const heat = competitionSchedule(state)[progress.heatIndex];
     for (const s of heat.phases[progress.phaseIndex!]) {
-      log.emit("pass.recorded", { entryId: s.entryId, round: heat.round, knockdown: s.knockdown, hits: [], score: score(s.entryId, heat.round) });
+      log.emit("pass.recorded", { entryId: s.entryId, round: heat.round, knockdown: s.knockdown, hits: [], score: score(s.entryId, heat.round, s.knockdown) });
     }
   }
   throw new Error("schedule never ended");
@@ -50,10 +56,10 @@ function play(log: ReturnType<typeof makeLog>, score: (entryId: string, round: n
 const wsa = () => buildDemoSnapshot(new Date("2026-11-07T09:00:00Z"), "wsa");
 const adultIds = (state: CompetitionState) => entriesOfGroup(state, "volwassenen").map((e) => e.entryId);
 
-/** Distinct totals within each group: round 1 (2·4·6·8·10, max 30) differs per shooter, everything after is equal. */
+/** Distinct totals within each group: the first series (2·4·6·8·10, max 30) differs per shooter, everything after is equal. */
 function distinctScores(state: CompetitionState) {
   const index = new Map(["junior", "volwassenen"].flatMap((g) => entriesOfGroup(state, g).map((e, i) => [e.entryId, i] as const)));
-  return (id: string, round: number) => (round === 1 ? 2 + 2 * index.get(id)! : 30);
+  return (id: string, round: number, series: number) => (round === 1 && series === 1 ? 2 + 2 * index.get(id)! : round === 1 ? 20 : 30);
 }
 
 describe("a WSA day", () => {
@@ -61,22 +67,26 @@ describe("a WSA day", () => {
     const state = buildState(wsa());
     expect(state.rejected).toEqual([]);
     const schedule = competitionSchedule(state);
-    expect(schedule.map((h) => `${h.round}:${h.groupCode}:${h.shooters.length}`)).toEqual(["1:junior:3", "1:volwassenen:14", "2:junior:3", "2:volwassenen:14"]);
-    expect(schedule[1].phases.map((ph) => ph.map((s) => s.lane))).toEqual([
-      Array.from({ length: 14 }, (_, i) => i + 1),
-      Array.from({ length: 14 }, (_, i) => i + 1),
-    ]);
-    expect(passColumns(state).slice(0, 4).map((c) => passLabel(c))).toEqual(["R1 reeks 1", "R1 reeks 2", "R2 reeks 1", "R2 reeks 2"]);
+    expect(schedule.map((h) => `${h.round}:${h.groupCode}:${h.shooters.length}`)).toEqual(["1:junior:3", "1:volwassenen:14", "2:volwassenen:14"]);
+    // Round 1 is 4 series, round 2 is 2, everyone on the same frame throughout.
+    const lanes = Array.from({ length: 14 }, (_, i) => i + 1);
+    expect(schedule[1].phases.map((ph) => ph.map((s) => s.lane))).toEqual(Array(4).fill(lanes));
+    expect(schedule[2].phases.map((ph) => ph.map((s) => s.lane))).toEqual(Array(2).fill(lanes));
+    const round1 = ["R1 reeks 1", "R1 reeks 2", "R1 reeks 3", "R1 reeks 4"];
+    expect(passColumns(state, "junior").map((c) => passLabel(c))).toEqual(round1);
+    expect(passColumns(state, "volwassenen").slice(0, 6).map((c) => passLabel(c))).toEqual([...round1, "R2 reeks 1", "R2 reeks 2"]);
   });
 
-  it("takes typed points that the round's variant can make, and refuses typos", () => {
+  it("takes typed points that the plates of the round can make, and refuses typos", () => {
     const log = makeLog(wsa());
     const [a] = adultIds(log.state());
+    const junior = entriesOfGroup(log.state(), "junior")[0].entryId;
     log.emit("pass.recorded", { entryId: a, round: 1, knockdown: 1, hits: [], score: 28 }); // 2·4·6·8·10
-    log.emit("pass.recorded", { entryId: a, round: 1, knockdown: 2, hits: [], score: 25 }); // impossible
+    log.emit("pass.recorded", { entryId: a, round: 1, knockdown: 4, hits: [], score: 25 }); // impossible
     log.emit("pass.recorded", { entryId: a, round: 2, knockdown: 1, hits: [], score: 40 }); // 5 × 10
     log.emit("pass.recorded", { entryId: a, round: 2, knockdown: 2, hits: [], score: 35 }); // impossible
-    log.emit("pass.recorded", { entryId: a, round: 1, knockdown: 3, hits: [], score: 10 }); // no third series
+    log.emit("pass.recorded", { entryId: a, round: 2, knockdown: 3, hits: [], score: 10 }); // no third series
+    log.emit("pass.recorded", { entryId: junior, round: 2, knockdown: 1, hits: [], score: 10 }); // adults only
     log.emit("pass.recorded", { entryId: a, round: 1, knockdown: 2, hits: ["plate-1"] }); // no score typed
     const state = log.state();
     expect([...state.passes.values()].map((p) => p.score)).toEqual([28, 40]);
@@ -84,7 +94,27 @@ describe("a WSA day", () => {
       "25 punten kan niet op WSA variant 1 · groot naar klein",
       "35 punten kan niet op WSA variant 2 · allemaal klein",
       "Ronde of knockdown bestaat niet",
+      "Ronde of knockdown bestaat niet",
       "Score ontbreekt",
+    ]);
+  });
+
+  it("shoots round 1 on 2·4·6·8·10, round 2 and the knockout on the tens", () => {
+    const state = buildState(wsa());
+    expect([1, 2, 3, 4].map((round) => platePoints(setupFor(state, "volwassenen", round)))).toEqual(["2·4·6·8·10", ...Array(3).fill("10·10·10·10·10")]);
+    // An afkamping is on the plates the group shot last.
+    expect(platePoints(shootoffSetup(state, "volwassenen"))).toBe("10·10·10·10·10");
+    expect(platePoints(shootoffSetup(state, "junior"))).toBe("2·4·6·8·10");
+  });
+
+  it("tells the website which series each group shoots", () => {
+    const view = publicView(buildState(wsa()));
+    expect(view.passNote).toBe("4 reeksen voor junior, 6 voor volwassenen, dan halve finale en finale (volwassenen)");
+    // 4 + 2, and the semi-final, which is known from the start.
+    expect(view.passLabels).toHaveLength(8);
+    expect(view.ranks.map((r) => [r.code, r.columns])).toEqual([
+      ["junior", [0, 1, 2, 3]],
+      ["volwassenen", [0, 1, 2, 3, 4, 5, 6, 7]],
     ]);
   });
 
@@ -98,80 +128,256 @@ describe("a WSA day", () => {
     expect(state.rejected.map((r) => r.reason)).toEqual(["Onbekende klasse klasse3"]);
   });
 
-  it("runs semi-final and final: best half on, frames by total, podium of 3", () => {
-    const log = makeLog(wsa());
-    const state = play(log, distinctScores(log.state()));
-    expect(competitionProgress(state).heatIndex).toBeNull();
-    const adults = knockoutPlan(state, "volwassenen");
-    // 14 adults → 7 in the semi-final (round 3) → 3 in the final, who shoot one podium series (round 4).
-    expect(adults.heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:7", "4:3"]);
-    expect(adults.done).toBe(true);
-    const ranking = standingsFor(state, "volwassenen").rows;
-    // The leader after qualification stands on KD 1 and wins.
-    expect(adults.heats[0].shooters[0]).toBe(ranking[0].entryId);
-    expect(ranking.slice(0, 3).map((r) => r.position)).toEqual([1, 2, 3]);
-    expect(ranking.map((r) => r.tie).every((t) => t === "none")).toBe(true);
-    // Juniors: 3 go through every stage.
-    expect(knockoutPlan(state, "junior").heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:3", "4:3"]);
-    expect(passColumns(state, "volwassenen").map((c) => passLabel(c))).toEqual(["R1 reeks 1", "R1 reeks 2", "R2 reeks 1", "R2 reeks 2", "HF reeks 1", "HF reeks 2", "F1"]);
+  describe("the knockout by the WSA rules", () => {
+    const heatsOf = (state: CompetitionState, group: string) => knockoutPlan(state, group).heats.map((h) => `${h.round}:${h.shooters.length}`);
+    /** The WSA demo with only the first `n` adults. */
+    const withAdults = (n: number) => {
+      const log = makeLog(wsa());
+      for (const id of adultIds(log.state()).slice(n)) log.emit("entry.updated", { entryId: id, withdrawn: true });
+      expect(adultIds(log.state())).toHaveLength(n);
+      return log;
+    };
+
+    it("runs semi-final and final: best half on, all of them in the final, down to a duel", () => {
+      const log = makeLog(wsa());
+      const state = play(log, distinctScores(log.state()));
+      expect(competitionProgress(state).heatIndex).toBeNull();
+      // 14 adults → 7 in the semi-final (round 3) → the same 7 in the final: 7 → 6 → 4 → 3 → 2.
+      expect(heatsOf(state, "volwassenen")).toEqual(["3:7", "4:7", "5:6", "6:4", "7:3", "8:2"]);
+      const adults = knockoutPlan(state, "volwassenen");
+      expect(adults.done).toBe(true);
+      const ranking = standingsFor(state, "volwassenen").rows;
+      // The leader after qualification stands on KD 1 and wins.
+      expect(adults.heats[0].shooters[0]).toBe(ranking[0].entryId);
+      expect(ranking.slice(0, 7).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(ranking.every((r) => r.tie === "none")).toBe(true);
+      expect(passColumns(state, "volwassenen").slice(6).map((c) => passLabel(c))).toEqual(["HF reeks 1", "HF reeks 2", "F1", "F2", "F3", "F4", "F5"]);
+    });
+
+    it("rounds the half of an odd field up: 11 → 6", () => {
+      const log = withAdults(11);
+      const state = play(log, distinctScores(log.state()));
+      expect(heatsOf(state, "volwassenen")).toEqual(["3:6", "4:6", "5:4", "6:3", "7:2"]);
+    });
+
+    it("runs with 3 adults too", () => {
+      const log = withAdults(3);
+      const state = play(log, distinctScores(log.state()));
+      expect(heatsOf(state, "volwassenen")).toEqual(["3:3", "4:3", "5:2"]);
+      expect(standingsFor(state, "volwassenen").complete).toBe(true);
+    });
+
+    it("ends the day of the juniors after the qualification", () => {
+      const log = makeLog(wsa());
+      const state = play(log, distinctScores(log.state()));
+      expect(heatsOf(state, "junior")).toEqual([]);
+      expect(standingsFor(state, "junior").complete).toBe(true);
+      expect(passColumns(state, "junior")).toHaveLength(4);
+      // 4 series, not the 6 of the adults: done after round 1.
+      expect(standingsFor(state, "junior").rows.every((r) => r.passCount === 4)).toBe(true);
+    });
+
+    it("takes everyone level with the last one to the semi-final, without an afkamping", () => {
+      const log = makeLog(wsa());
+      const scores = distinctScores(log.state());
+      const byScore = [...adultIds(log.state())].sort((a, b) => scores(b, 1, 1) - scores(a, 1, 1));
+      const [seventh, eighth] = [byScore[6], byScore[7]];
+      const state = play(log, (id, round, series) => scores(id === eighth ? seventh : id, round, series), (s) => knockoutPlan(s, "volwassenen").heats.length > 0);
+      expect(pendingShootoffs(state).filter((p) => p.stage)).toEqual([]);
+      expect([...knockoutPlan(state, "volwassenen").heats[0].shooters].sort()).toEqual(byScore.slice(0, 8).sort());
+    });
+
+    it("waits for an afkamping when a tie sits on the line in the final", () => {
+      const log = makeLog(wsa());
+      const scores = distinctScores(log.state());
+      const byScore = [...adultIds(log.state())].sort((a, b) => scores(b, 1, 1) - scores(a, 1, 1));
+      const [sixth, seventh] = [byScore[5], byScore[6]];
+      // 6th and 7th are level all day: both are in the final, but only one goes on to the series with 6.
+      let state = play(log, (id, round, series) => scores(id === seventh ? sixth : id, round, series), (s) => knockoutPlan(s, "volwassenen").blocked !== null);
+      const pending = pendingShootoffs(state).find((p) => p.groupCode === "volwassenen")!;
+      expect(pending.stage).toBe("cut:4");
+      expect([...pending.groups[0]].sort()).toEqual([sixth, seventh].sort());
+      log.emit("shootoff.recorded", {
+        iterationId: crypto.randomUUID(),
+        rankCode: "volwassenen",
+        stage: "cut:4",
+        participants: pending.groups[0],
+        calls: [{ targetId: "plate-1", points: 10 }],
+        results: { [seventh]: [true], [sixth]: [false] },
+      });
+      state = log.state();
+      const next = knockoutPlan(state, "volwassenen").heats.at(-1)!;
+      expect(next.shooters).toHaveLength(6);
+      expect(next.shooters).toContain(seventh);
+      expect(next.shooters).not.toContain(sixth);
+      // The cut's afkamping doesn't settle anything in the final standings.
+      expect(standingsFor(state, "volwassenen").rows.find((r) => r.entryId === sixth)!.tie).not.toBe("resolved");
+    });
+
+    it("cuts to the best half once without a semi-final", () => {
+      const log = makeLog(wsa());
+      log.emit("knockout.set", { semifinal: false, final: true });
+      const state = play(log, distinctScores(log.state()));
+      expect(heatsOf(state, "volwassenen")).toEqual(["3:7", "4:6", "5:4", "6:3", "7:2"]);
+    });
+
+    it("ranks a later drop-out below the ones who went on, even on the same total", () => {
+      const log = makeLog(wsa());
+      const scores = distinctScores(log.state());
+      // Final series all 0: totals don't move, but surviving a step still ranks higher.
+      const state = play(log, (id, round, series) => (round > 3 ? 0 : scores(id, round, series)));
+      expect(standingsFor(state, "volwassenen").rows.slice(0, 7).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
   });
 
-  it("drops the last 2 after every final series when there's no semi-final", () => {
-    const log = makeLog(wsa());
-    log.emit("knockout.set", { semifinal: false, final: true });
-    const state = play(log, distinctScores(log.state()));
-    // 14 → 7 in the final: 7 → 5 → 3, then the podium series.
-    expect(knockoutPlan(state, "volwassenen").heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:7", "4:5", "5:3"]);
+  describe("an afkamping: one extra series, most points wins", () => {
+    /** The juniors shoot round 1 with everyone on 4 × 20. */
+    const tiedJuniors = () => {
+      const log = makeLog(wsa());
+      const scores = distinctScores(log.state());
+      const juniors = entriesOfGroup(log.state(), "junior").map((e) => e.entryId);
+      play(log, (id, round, series) => (juniors.includes(id) ? 20 : scores(id, round, series)), (s) => standingsFor(s, "junior").complete);
+      return { log, juniors };
+    };
+    const record = (log: ReturnType<typeof makeLog>, participants: string[], points: number[], stage?: string, rankCode = "junior") =>
+      log.emit("shootoff.recorded", {
+        iterationId: crypto.randomUUID(),
+        rankCode,
+        ...(stage && { stage }),
+        participants,
+        calls: [],
+        results: {},
+        scores: Object.fromEntries(participants.map((id, i) => [id, points[i]])),
+      });
+
+    it("ranks by the points of the extra series, and shoots again among those still level", () => {
+      const { log, juniors } = tiedJuniors();
+      const [a, b, c] = juniors;
+      expect(pendingShootoffs(log.state())).toEqual([{ groupCode: "junior", groups: [expect.arrayContaining(juniors)] }]);
+      record(log, juniors, [24, 24, 30]);
+      expect(pendingShootoffs(log.state())).toEqual([{ groupCode: "junior", groups: [expect.arrayContaining([a, b])] }]);
+      record(log, [a, b], [0, 2]);
+      const state = log.state();
+      expect(state.rejected).toEqual([]);
+      expect(pendingShootoffs(state)).toEqual([]);
+      expect(standingsFor(state, "junior").rows.map((r) => [r.entryId, r.position, r.tie, r.total])).toEqual([
+        [c, 1, "resolved", 80],
+        [b, 2, "resolved", 80],
+        [a, 3, "resolved", 80],
+      ]);
+    });
+
+    it("refuses a score the plates can't make, and a missing one", () => {
+      const { log, juniors } = tiedJuniors();
+      record(log, juniors, [24, 25, 30]);
+      record(log, juniors, [24, 26]);
+      expect(log.state().rejected.map((r) => r.reason)).toEqual([
+        "25 punten kan niet op WSA variant 1 · groot naar klein",
+        "Afkamping onvolledig: niet elke schutter heeft een score",
+      ]);
+    });
+
+    it("has a heat of its own for the timer, never the same as a beurt of the day", () => {
+      const { log, juniors } = tiedJuniors();
+      const extra = shootoffHeat("junior", juniors);
+      expect(extra.phases.map((ph) => ph.map((s) => s.entryId))).toEqual([juniors]);
+      expect(competitionSchedule(log.state()).map(heatKey)).not.toContain(heatKey(extra));
+    });
   });
 
   it("ends after qualification when both are switched off", () => {
     const log = makeLog(wsa());
     log.emit("knockout.set", { semifinal: false, final: false });
     const state = play(log, distinctScores(log.state()));
-    expect(competitionSchedule(state)).toHaveLength(4);
+    expect(competitionSchedule(state)).toHaveLength(3);
     expect(standingsFor(state, "volwassenen").complete).toBe(true);
-    expect(passColumns(state)).toHaveLength(4);
+    expect(passColumns(state)).toHaveLength(6);
   });
 
-  it("ranks a later drop-out below the podium, even on the same total", () => {
-    const log = makeLog(wsa());
-    log.emit("knockout.set", { semifinal: false, final: true });
-    const scores = distinctScores(log.state());
-    // Final series all 0: totals don't move, but surviving a step still ranks higher.
-    const state = play(log, (id, round) => (round > 2 ? 0 : scores(id, round)));
-    const rows = standingsFor(state, "volwassenen").rows;
-    expect(rows.slice(0, 7).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-  });
+  describe("a day made before it followed the WSA rules", () => {
+    const old = () => {
+      const snapshot = wsa();
+      const { rules, groups, ...knockout } = snapshot.competition.format!.knockout!;
+      expect([rules, groups]).toEqual(["wsa", ["volwassenen"]]);
+      const { qualification, shootoff, ...format } = snapshot.competition.format!;
+      expect(shootoff).toBe("series");
+      snapshot.competition.format = { ...format, knockout, setupByRound: { "1": qualification![0].setup, "2": qualification![1].setup } };
+      return snapshot;
+    };
 
-  it("waits for an afkamping when a tie sits on the cut line", () => {
-    const log = makeLog(wsa());
-    const scores = distinctScores(log.state());
-    const ids = adultIds(log.state());
-    // Make 7th and 8th best equal after qualification: the cut to the semi-final (7) runs between them.
-    const byScore = [...ids].sort((a, b) => scores(b, 1) - scores(a, 1));
-    const [seventh, eighth] = [byScore[6], byScore[7]];
-    let state = play(log, (id, round) => (id === eighth && round === 1 ? scores(seventh, 1) : scores(id, round)), (s) =>
-      competitionSchedule(s).some((h) => h.round === 3 && h.groupCode === "junior") && competitionProgress(s).heatIndex === null,
-    );
-    expect(knockoutPlan(state, "volwassenen").heats).toEqual([]);
-    const pending = pendingShootoffs(state).find((p) => p.groupCode === "volwassenen")!;
-    expect(pending.stage).toBe("cut:2");
-    expect([...pending.groups[0]].sort()).toEqual([seventh, eighth].sort());
-
-    log.emit("shootoff.recorded", {
-      iterationId: crypto.randomUUID(),
-      rankCode: "volwassenen",
-      stage: "cut:2",
-      participants: pending.groups[0],
-      calls: [{ targetId: "plate-1", points: 10 }],
-      results: { [eighth]: [true], [seventh]: [false] },
+    it("keeps 2 rounds of 2 series for everyone", () => {
+      const state = buildState(old());
+      expect(competitionSchedule(state).map((h) => `${h.round}:${h.groupCode}:${h.phases.length}`)).toEqual(["1:junior:2", "1:volwassenen:2", "2:junior:2", "2:volwassenen:2"]);
+      expect([1, 2].map((round) => platePoints(setupFor(state, "junior", round)))).toEqual(["2·4·6·8·10", "10·10·10·10·10"]);
+      expect(platePoints(shootoffSetup(state, "junior"))).toBe("10·10·10·10·10");
     });
-    state = log.state();
-    const semi = knockoutPlan(state, "volwassenen").heats[0];
-    expect(semi.shooters).toContain(eighth);
-    expect(semi.shooters).not.toContain(seventh);
-    // The cut's afkamping doesn't settle anything in the final standings.
-    expect(standingsFor(state, "volwassenen").rows.find((r) => r.entryId === seventh)!.tie).not.toBe("resolved");
+
+    it("runs semi-final and final: best half on, frames by total, podium of 3", () => {
+      const log = makeLog(old());
+      const state = play(log, distinctScores(log.state()));
+      expect(competitionProgress(state).heatIndex).toBeNull();
+      const adults = knockoutPlan(state, "volwassenen");
+      // 14 adults → 7 in the semi-final (round 3) → 3 in the final, who shoot one podium series (round 4).
+      expect(adults.heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:7", "4:3"]);
+      expect(adults.done).toBe(true);
+      const ranking = standingsFor(state, "volwassenen").rows;
+      // The leader after qualification stands on KD 1 and wins.
+      expect(adults.heats[0].shooters[0]).toBe(ranking[0].entryId);
+      expect(ranking.slice(0, 3).map((r) => r.position)).toEqual([1, 2, 3]);
+      expect(ranking.map((r) => r.tie).every((t) => t === "none")).toBe(true);
+      // Juniors: 3 go through every stage.
+      expect(knockoutPlan(state, "junior").heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:3", "4:3"]);
+      expect(passColumns(state, "volwassenen").map((c) => passLabel(c))).toEqual(["R1 reeks 1", "R1 reeks 2", "R2 reeks 1", "R2 reeks 2", "HF reeks 1", "HF reeks 2", "F1"]);
+    });
+
+    it("drops the last 2 after every final series when there's no semi-final", () => {
+      const log = makeLog(old());
+      log.emit("knockout.set", { semifinal: false, final: true });
+      const state = play(log, distinctScores(log.state()));
+      // 14 → 7 in the final: 7 → 5 → 3, then the podium series.
+      expect(knockoutPlan(state, "volwassenen").heats.map((h) => `${h.round}:${h.shooters.length}`)).toEqual(["3:7", "4:5", "5:3"]);
+    });
+
+    it("ranks a later drop-out below the podium, even on the same total", () => {
+      const log = makeLog(old());
+      log.emit("knockout.set", { semifinal: false, final: true });
+      const scores = distinctScores(log.state());
+      // Final series all 0: totals don't move, but surviving a step still ranks higher.
+      const state = play(log, (id, round, series) => (round > 2 ? 0 : scores(id, round, series)));
+      const rows = standingsFor(state, "volwassenen").rows;
+      expect(rows.slice(0, 7).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
+
+    it("waits for an afkamping when a tie sits on the cut line", () => {
+      const log = makeLog(old());
+      const scores = distinctScores(log.state());
+      const ids = adultIds(log.state());
+      // Make 7th and 8th best equal after qualification: the cut to the semi-final (7) runs between them.
+      const byScore = [...ids].sort((a, b) => scores(b, 1, 1) - scores(a, 1, 1));
+      const [seventh, eighth] = [byScore[6], byScore[7]];
+      let state = play(log, (id, round, series) => scores(id === eighth ? seventh : id, round, series), (s) =>
+        competitionSchedule(s).some((h) => h.round === 3 && h.groupCode === "junior") && competitionProgress(s).heatIndex === null,
+      );
+      expect(knockoutPlan(state, "volwassenen").heats).toEqual([]);
+      const pending = pendingShootoffs(state).find((p) => p.groupCode === "volwassenen")!;
+      expect(pending.stage).toBe("cut:2");
+      expect([...pending.groups[0]].sort()).toEqual([seventh, eighth].sort());
+
+      log.emit("shootoff.recorded", {
+        iterationId: crypto.randomUUID(),
+        rankCode: "volwassenen",
+        stage: "cut:2",
+        participants: pending.groups[0],
+        calls: [{ targetId: "plate-1", points: 10 }],
+        results: { [eighth]: [true], [seventh]: [false] },
+      });
+      state = log.state();
+      const semi = knockoutPlan(state, "volwassenen").heats[0];
+      expect(semi.shooters).toContain(eighth);
+      expect(semi.shooters).not.toContain(seventh);
+      // The cut's afkamping doesn't settle anything in the final standings.
+      expect(standingsFor(state, "volwassenen").rows.find((r) => r.entryId === seventh)!.tie).not.toBe("resolved");
+    });
   });
 
   it("only switches stages before the knockout has a score", () => {

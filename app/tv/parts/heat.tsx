@@ -4,7 +4,9 @@ import {
   entryShortName,
   entryTotal,
   groupName,
+  groupsInShootingOrder,
   heatKey,
+  knockoutOf,
   knockoutRounds,
   passColumns,
   passOf,
@@ -22,7 +24,12 @@ import { COND, Gap, Leader, slantLeft, slantRight, Ticker, type FirstUp } from "
 import { TV_HIT, TV_OPEN, TvPlates } from "./plates";
 import { TvSeriesBox } from "./timer";
 
-export const heatMeta = (state: CompetitionState, heat: Heat) => `${roundTitle(state, heat.round)} · ${groupName(state, heat.groupCode)}`;
+export const heatMeta = (state: CompetitionState, heat: Heat) => {
+  const title = roundTitle(state, heat.round);
+  // Only one group shoots the semi-final and final: its name says nothing then, and the title has to fit.
+  const alone = heat.round > state.snapshot.competition.rounds && groupsInShootingOrder(state).filter((g) => knockoutOf(state, g.code)).length === 1;
+  return alone ? title : `${title} · ${groupName(state, heat.groupCode)}`;
+};
 
 /** Who shoots a heat: "Lotte D. & Mathis C.", or the whole WSA line by frame. */
 export const firstUpOf = (state: CompetitionState, heat: Heat): FirstUp => ({
@@ -203,14 +210,26 @@ const rem = (n: number) => `${Math.round(n * 1000) / 1000}rem`;
 
 /**
  * The sizes of the WSA board, in rem, from how many stand on the line: the rows share the height there
- * is, and the type fills its row, so it reads from as far as the screen allows.
+ * is, and the type fills its row, so it reads from as far as the screen allows. With few on the line that
+ * type is so big that a long name could be cut off: then all of it shrinks until `longest` characters fit.
  */
-function boardSizes(rows: number) {
+function boardSizes(rows: number, longest: number, scoreCols: number, earlierCol: boolean) {
   const gap = rows > 10 ? 0.3125 : rows > 5 ? 0.5 : 1;
   const row = Math.min(11, 49 / Math.max(rows, 3) - gap);
   // A row of 3rem holds type of 3rem (digits and capitals are lower than that); a tall one gets air.
-  const name = Math.min(5.5, row * 0.55 + 1.4);
-  const score = Math.min(4.75, name * 0.92);
+  let name = Math.min(5.5, row * 0.55 + 1.4);
+  const widths = () => {
+    const score = Math.min(4.75, name * 0.92);
+    const scoreCol = Math.max(6.25, score * 1.85);
+    return { score, place: name * 3.4, lane: Math.max(4.5, name * 1.5), scoreCol, earlier: Math.max(7.75, scoreCol), total: Math.max(10, name * 2.9) };
+  };
+  // The board is 116rem wide; the name also needs 4.5rem for its padding and the dotted line.
+  const fits = () => {
+    const w = widths();
+    return longest * name * 0.58 + 4.5 <= 116 - w.place - w.lane - scoreCols * w.scoreCol - (earlierCol ? w.earlier : 0) - w.total;
+  };
+  while (name > 3 && !fits()) name -= 0.1;
+  const { score, ...w } = widths();
   return {
     gap: rem(gap),
     max: rem(row),
@@ -219,10 +238,11 @@ function boardSizes(rows: number) {
     total: rem(Math.min(7, name * 1.22)),
     move: rem(name * 0.5),
     slot: rem(name * 1.15),
-    placeCol: rem(name * 3.4),
-    laneCol: rem(Math.max(4.5, name * 1.5)),
-    scoreCol: rem(Math.max(6.25, score * 1.85)),
-    totalCol: rem(Math.max(10, name * 2.9)),
+    placeCol: rem(w.place),
+    laneCol: rem(w.lane),
+    scoreCol: rem(w.scoreCol),
+    earlierCol: rem(w.earlier),
+    totalCol: rem(w.total),
     cut: rem(Math.max(0.75, row * 0.18)),
   };
 }
@@ -249,16 +269,18 @@ export function LiveLine({ state, live, schedule, heatIndex }: { state: Competit
   const heatsInGroup = schedule.filter((h) => h.round === heat.round && h.groupCode === heat.groupCode).length;
   const next = schedule[heatIndex + 1];
   const spots = heat.phases[0];
-  const z = boardSizes(spots.length);
 
-  // The series of this stage: all of the qualification, or the knockout stage so far with what came
-  // before it in one column.
+  // The series next to the names, which need the room: the whole qualification when that's at most 4, otherwise
+  // the round on the line; the semi-final; or the last two of the final. What came before is one column.
   const stage = stageOfRound(state, heat.round) ?? "qualification";
   const all = passColumns(state, heat.groupCode);
-  const cols = all.filter((c) => stageOfRound(state, c.round) === stage && (stage === "qualification" || c.round <= heat.round));
+  const inStage = all.filter((c) => stageOfRound(state, c.round) === stage);
+  const cols = stage === "qualification" && inStage.length <= 4 ? inStage : inStage.filter((c) => c.round <= heat.round && c.round >= heat.round - (stage === "final" ? 1 : 0));
   const firstRound = Math.min(heat.round, ...cols.map((c) => c.round));
   const earlierCols = all.filter((c) => c.round < firstRound);
-  const showEarlier = stage !== "qualification" && earlierCols.length > 0;
+  const showEarlier = earlierCols.length > 0;
+  const longest = Math.max(...spots.map((s) => tvName(state, s.entryId).length));
+  const z = boardSizes(spots.length, longest, cols.length, showEarlier);
   const scoreAt = (entryId: string, round: number, kd: number) => passOf(state, entryId, round, kd)?.score;
   const earlier = (entryId: string) => earlierCols.reduce((n, c) => n + (scoreAt(entryId, c.round, c.knockdown) ?? 0), 0);
 
@@ -285,10 +307,19 @@ export function LiveLine({ state, live, schedule, heatIndex }: { state: Competit
   const { finalStart } = knockoutRounds(state);
   const before = finalStart !== null && heat.round > finalStart ? schedule.filter((h) => h.groupCode === heat.groupCode && h.round === heat.round - 1).flatMap((h) => h.shooters) : [];
   const dropped = before.filter((e) => !heat.shooters.includes(e));
+  // Who shoots after this isn't known until the cards are in, but that something follows is.
+  const ko = knockoutOf(state, heat.groupCode);
+  const follows = !ko
+    ? null
+    : stage === "qualification"
+      ? `De ${ko.semifinal ? "halve finale" : "finale"}, na de scores`
+      : stage === "semifinal"
+        ? ko.final && "De finale, na de scores"
+        : heat.shooters.length > (ko.rules === "wsa" ? 2 : ko.podium) && "De volgende reeks van de finale, na de scores";
   const nextMeta = next && (next.round !== heat.round || next.groupCode !== heat.groupCode) ? `${heatMeta(state, next)}: ` : "";
 
   const grid: CSSProperties = {
-    gridTemplateColumns: [z.placeCol, "minmax(0,1fr)", z.laneCol, ...(showEarlier ? [z.scoreCol] : []), ...cols.map(() => z.scoreCol), z.totalCol].join(" "),
+    gridTemplateColumns: [z.placeCol, "minmax(0,1fr)", z.laneCol, ...(showEarlier ? [z.earlierCol] : []), ...cols.map(() => z.scoreCol), z.totalCol].join(" "),
   };
 
   return (
@@ -386,7 +417,7 @@ export function LiveLine({ state, live, schedule, heatIndex }: { state: Competit
             {dropped.length > 0 ? dropped.map((e) => tvName(state, e)).join(" · ") : nextMeta + next!.shooters.map((e) => tvName(state, e)).join(" · ")}
           </Ticker>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-[2.5rem] text-white">Dit is de laatste beurt</span>
+          <span className="min-w-0 flex-1 truncate text-[2.5rem] text-white">{follows || "Dit is de laatste beurt"}</span>
         )}
       </footer>
     </section>

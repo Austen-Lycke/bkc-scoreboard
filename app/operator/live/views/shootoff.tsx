@@ -1,22 +1,38 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { entryName, entryShortName, entryTotal, groupName, knockoutRounds, pendingShootoffs, setupFor, standingsFor, type CompetitionState } from "@/lib/competition";
+import {
+  competitionProgress,
+  entryName,
+  entryShortName,
+  entryTotal,
+  groupName,
+  heatKey,
+  knockoutRounds,
+  pendingShootoffs,
+  platePoints,
+  shootoffHeat,
+  shootoffSetup,
+  standingsFor,
+  startSeries,
+  type CompetitionState,
+} from "@/lib/competition";
 import type { ShootoffDraft } from "@/lib/offline/db";
 import { emit, emitMany, updateLive } from "@/lib/offline/store";
-import { iterationScore } from "@/lib/scoring";
+import { achievableScores, iterationScore } from "@/lib/scoring";
 import { useComp } from "../context";
 import { Plate, plateRows } from "@/components/plates";
 import { andList, Panel, Pill, Tag } from "@/components/ui";
+import { ShootoffTimer } from "./line-scoring";
 
 /**
- * Afkamping: the judge calls the targets one by one; every tied shooter shoots at the called
- * target. Most points wins the place; still tied → another round among just them. On a knockout
- * day a tie on a cut line comes first: it decides who goes on to the semi-final or the next final series.
+ * Afkamping. Spanish: the judge calls the targets one by one; every tied shooter shoots at the called
+ * target. WSA: the tied shooters shoot an extra series on the plates they shot last. Most points
+ * wins the place; still tied → another round among just them. On a knockout day a tie on a cut line comes first: it decides who goes on to the semi-final or the next final series.
  */
 export function ShootoffView() {
   const { state, live } = useComp();
-  if (live?.shootoff) return <ActiveShootoff draft={live.shootoff} />;
+  if (live?.shootoff) return live.shootoff.scores ? <SeriesShootoff draft={live.shootoff} scores={live.shootoff.scores} /> : <ActiveShootoff draft={live.shootoff} />;
 
   const pending = pendingShootoffs(state).flatMap(({ groupCode, stage, groups }) => groups.map((group) => ({ rankCode: groupCode, stage, group })));
   // A tie on a cut line holds up the knockout: that one is the next step, with the screen's yellow button.
@@ -53,6 +69,18 @@ function cutLabel(state: CompetitionState, stage: string): string {
   return "volgende finalereeks";
 }
 
+/** How an afkamping goes, in three steps: an extra series (WSA), or the plates the judge calls (Spanish). */
+const SERIES_STEPS = [
+  "Start de extra reeks. De TV telt 3-2-1 af.",
+  "Iedereen schiet één reeks. Typ de punten van de kaarten.",
+  "Meeste punten wint. Nog gelijk? Dan opnieuw, alleen tussen hen.",
+];
+const CALLED_STEPS = [
+  "De scheidsrechter roept een schijf. Tik die schijf aan.",
+  "Iedereen schiet op die schijf. Tik raak of mis per schutter.",
+  "Meeste punten wint. Nog gelijk? Dan opnieuw, alleen tussen hen.",
+];
+
 function PendingGroup({ rankCode, stage, group, main }: { rankCode: string; stage?: string; group: string[]; main: boolean }) {
   const { id, state } = useComp();
   const earlier = state.shootoffs.filter((s) => s.rankCode === rankCode && s.stage === stage && group.every((p) => s.participants.includes(p)));
@@ -63,8 +91,17 @@ function PendingGroup({ rankCode, stage, group, main }: { rankCode: string; stag
 
   async function start() {
     const returnStatus = state.status === "shootoff" ? null : state.status;
-    const draft: ShootoffDraft = { rankCode, stage, participants: group, calls: [], results: Object.fromEntries(group.map((p) => [p, []])), returnStatus };
-    await updateLive(id, { shootoff: draft });
+    const draft: ShootoffDraft = {
+      rankCode,
+      stage,
+      participants: group,
+      calls: [],
+      results: Object.fromEntries(group.map((p) => [p, []])),
+      ...(state.format.shootoff === "series" && { scores: {} }),
+      returnStatus,
+    };
+    // A timer that still runs is that of a beurt before this.
+    await updateLive(id, { shootoff: draft, seriesTimer: null, lineStart: null });
     if (state.status !== "shootoff") await emit(id, "status.set", { status: "shootoff" });
   }
 
@@ -106,14 +143,12 @@ function PendingGroup({ rankCode, stage, group, main }: { rankCode: string; stag
           </Pill>
         </div>
         <ol className="grid gap-3 border-t border-divider pt-5 text-[0.9375rem] sm:grid-cols-3">
-          {["De scheidsrechter roept een schijf. Tik die schijf aan.", "Iedereen schiet op die schijf. Tik raak of mis per schutter.", "Meeste punten wint. Nog gelijk? Dan opnieuw, alleen tussen hen."].map(
-            (t, i) => (
-              <li key={i} className="flex gap-3">
-                <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[0.8125rem] font-bold text-white">{i + 1}</span>
-                <span className="pt-0.5 text-muted">{t}</span>
-              </li>
-            ),
-          )}
+          {(state.format.shootoff === "series" ? SERIES_STEPS : CALLED_STEPS).map((t, i) => (
+            <li key={i} className="flex gap-3">
+              <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[0.8125rem] font-bold text-white">{i + 1}</span>
+              <span className="pt-0.5 text-muted">{t}</span>
+            </li>
+          ))}
         </ol>
       </section>
     );
@@ -156,10 +191,163 @@ function PendingGroup({ rankCode, stage, group, main }: { rankCode: string; stag
   );
 }
 
+/**
+ * After saving: back to the phase before it when the day goes on (a tie on a cut line, or a group that
+ * was done early), so the TV shows the line again.
+ */
+async function closeShootoff(id: string, state: CompetitionState, draft: ShootoffDraft) {
+  await updateLive(id, { shootoff: null, seriesTimer: null });
+  const goesOn = !!draft.stage || competitionProgress(state).heatIndex !== null;
+  if (goesOn && draft.returnStatus && state.status === "shootoff") await emit(id, "status.set", { status: draft.returnStatus });
+}
+
+/** An extra series (WSA): the timer on the TV, then the points of every tied shooter from their cards. */
+function SeriesShootoff({ draft, scores }: { draft: ShootoffDraft; scores: Record<string, number> }) {
+  const { id, state } = useComp();
+  const setup = shootoffSetup(state, draft.rankCode);
+  const allowed = achievableScores(setup);
+  const heat = shootoffHeat(draft.rankCode, draft.participants);
+  // What's typed; it goes to the draft (and the TV) when the cell is left, so the TV never shows half a number.
+  // It stays here too: the draft is written a moment later, and a gap would disable the button that has the focus.
+  const [typing, setTyping] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const saveButton = useRef<HTMLButtonElement>(null);
+
+  const valueOf = (p: string): number | undefined => (typing[p] === undefined ? scores[p] : typing[p] === "" ? undefined : Number(typing[p]));
+  const wrong = draft.participants.filter((p) => valueOf(p) !== undefined && !allowed.has(valueOf(p)!));
+  const complete = draft.participants.every((p) => valueOf(p) !== undefined) && wrong.length === 0;
+  const tiedAfter = complete ? draft.participants.filter((p) => draft.participants.some((q) => q !== p && valueOf(q) === valueOf(p))) : [];
+
+  const commit = (p: string) => {
+    const text = typing[p];
+    if (text === undefined) return;
+    const score = text === "" ? null : Number(text);
+    // A score the plates can't make stays in the cell, in red.
+    if (score !== null && !allowed.has(score)) return;
+    void updateLive(id, (current) => {
+      if (!current.shootoff?.scores) return {};
+      const next = Object.fromEntries(Object.entries(current.shootoff.scores).filter(([k]) => k !== p));
+      return { shootoff: { ...current.shootoff, scores: score === null ? next : { ...next, [p]: score } } };
+    });
+  };
+
+  async function save() {
+    if (!complete || saving) return;
+    setSaving(true);
+    await emit(id, "shootoff.recorded", {
+      iterationId: crypto.randomUUID(),
+      rankCode: draft.rankCode,
+      ...(draft.stage && { stage: draft.stage }),
+      participants: draft.participants,
+      calls: [],
+      results: {},
+      scores: Object.fromEntries(draft.participants.map((p) => [p, valueOf(p)!])),
+    });
+    await closeShootoff(id, state, draft);
+  }
+
+  async function cancel() {
+    await updateLive(id, { shootoff: null, seriesTimer: null });
+    if (draft.returnStatus && state.status === "shootoff") await emit(id, "status.set", { status: draft.returnStatus });
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-4 pb-8 pt-4 sm:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-[1.75rem] font-semibold tracking-[-0.02em] sm:text-[2rem]">Afkamping · {groupName(state, draft.rankCode)}</h2>
+          <span className="text-[0.9375rem] text-muted">
+            {draft.stage ? `Grens ${cutLabel(state, draft.stage)}` : "Gedeelde plaats"} · {draft.participants.map((p) => entryShortName(state, p)).join(", ")}
+          </span>
+        </div>
+        <span className="text-[0.9375rem] font-semibold text-muted">
+          Extra reeks · {setup.name} · {platePoints(setup)}
+        </span>
+      </div>
+      {state.format.timing && (
+        <ShootoffTimer heat={heat} onStart={(series) => void updateLive(id, { seriesTimer: startSeries(heatKey(heat), series, Date.now()) })} />
+      )}
+      <Panel className="flex w-full max-w-[48rem] flex-col gap-5 px-5 py-6 sm:px-7">
+        <div className="flex flex-col gap-1">
+          <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">Punten</span>
+          <span className="text-[1.25rem] font-semibold">Iedereen schiet één extra reeks. De meeste punten wint.</span>
+        </div>
+        <div className="border-b border-divider">
+          {draft.participants.map((p, i) => {
+            const bad = wrong.includes(p);
+            return (
+              <label key={p} className="flex min-h-[4.5rem] items-center gap-4 border-t border-divider py-2">
+                <span className="min-w-0 flex-1 truncate text-lg font-semibold">{entryName(state, p)}</span>
+                <input
+                  ref={(el) => {
+                    if (el) inputs.current.set(p, el);
+                    else inputs.current.delete(p);
+                  }}
+                  inputMode="numeric"
+                  enterKeyHint={i === draft.participants.length - 1 ? "done" : "next"}
+                  aria-label={`${entryName(state, p)}, punten`}
+                  aria-invalid={bad}
+                  value={typing[p] ?? (scores[p] === undefined ? "" : String(scores[p]))}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 3);
+                    setTyping((t) => ({ ...t, [p]: digits }));
+                  }}
+                  onFocus={(e) => e.target.select()}
+                  onBlur={() => commit(p)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    // On the last one to the button, so both scores are on the TV before a second Enter saves.
+                    const next = inputs.current.get(draft.participants[i + 1]);
+                    if (next) next.focus();
+                    else if (complete) saveButton.current?.focus();
+                    else e.currentTarget.blur();
+                  }}
+                  className={`h-14 w-28 rounded-xl border-2 text-center text-[1.625rem] font-semibold tabular-nums outline-none focus:border-ink focus:bg-yellow-light focus:ring-4 focus:ring-yellow ${
+                    bad ? "border-error bg-error-light text-error" : "border-border bg-background"
+                  }`}
+                />
+              </label>
+            );
+          })}
+        </div>
+        {wrong.length > 0 && (
+          <span role="alert" className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-error">
+            <span aria-hidden className="size-2.5 flex-none rounded-full bg-alert" />
+            {[...new Set(wrong.map((p) => valueOf(p)))].join(", ")} kan niet op deze platen ({platePoints(setup)}).
+          </span>
+        )}
+        {tiedAfter.length > 0 && (
+          <span role="status" className="rounded-xl bg-yellow-light px-4 py-3 text-[0.9375rem] font-semibold">
+            Nog gelijk tussen {tiedAfter.map((p) => entryName(state, p)).join(" & ")}. Na opslaan schieten zij opnieuw een extra reeks.
+          </span>
+        )}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <button
+            ref={saveButton}
+            type="button"
+            onClick={save}
+            disabled={!complete || saving}
+            className="flex cursor-pointer items-center gap-3 rounded-full bg-yellow px-7 py-4 text-lg font-bold hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {tiedAfter.length ? "Opslaan · nog gelijk" : "Afkamping opslaan"}
+            <span aria-hidden className="text-xl leading-none touch:hidden">
+              ↵
+            </span>
+          </button>
+          <button type="button" onClick={cancel} className="ml-auto cursor-pointer px-2 text-[0.9375rem] font-semibold underline underline-offset-4">
+            Annuleren
+          </button>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
 function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
   const { id, state } = useComp();
-  // The plates of the last qualification round (WSA: variant 2, as in the knockout).
-  const setup = setupFor(state, draft.rankCode, state.snapshot.competition.rounds);
+  const setup = shootoffSetup(state, draft.rankCode);
   const label = (targetId: string) => setup.targets.find((t) => t.id === targetId)?.label ?? targetId;
   const called = new Set(draft.calls.map((c) => c.targetId));
   const remaining = setup.targets.filter((t) => !called.has(t.id));
@@ -225,9 +413,7 @@ function ActiveShootoff({ draft }: { draft: ShootoffDraft }) {
         payload: { iterationId: crypto.randomUUID(), rankCode: draft.rankCode, ...(draft.stage && { stage: draft.stage }), ...asIteration },
       },
     ]);
-    await updateLive(id, { shootoff: null });
-    // A tie on a cut line: the knockout goes on, so back to its phase and the TV shows the line again.
-    if (draft.stage && draft.returnStatus && state.status === "shootoff") await emit(id, "status.set", { status: draft.returnStatus });
+    await closeShootoff(id, state, draft);
   }
 
   async function cancel() {
