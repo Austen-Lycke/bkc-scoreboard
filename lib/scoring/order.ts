@@ -35,11 +35,23 @@ export interface LineSpot {
   lane: number;
 }
 
+/** A turn of a round that is shot in several: 2 series, then every other group, then the next 2 (WSA round 1). */
+export interface HeatPart {
+  /** Which turn this is, from 1, of how many. */
+  n: number;
+  of: number;
+  /** The series of the round this turn starts at, and how many the whole round has. */
+  firstSeries: number;
+  seriesInRound: number;
+}
+
 export interface Heat {
   round: number;
   /** The group shooting: a rank, or several ranks together (WSA: Junior / Volwassenen). */
   groupCode: string;
-  /** Position of this heat within its group and round, starting at 0. */
+  /** Only when the round is shot in several turns. */
+  part?: HeatPart;
+  /** Position of this heat within its group and round (and part), starting at 0. */
   index: number;
   /** Entry ids on the line together, one per lane (the last heat may be short). */
   shooters: string[];
@@ -49,6 +61,7 @@ export interface Heat {
 
 export interface LineFormat {
   lanes: number;
+  /** Series a group shoots in a row; a round with more is shot in several turns. */
   seriesPerRound: number;
   rotate: boolean;
 }
@@ -65,24 +78,29 @@ export function groupHeats(opts: {
   lanes: number;
   series: number;
   rotate: boolean;
+  part?: HeatPart;
 }): Heat[] {
-  const { round, groupCode, order, lanes, series, rotate } = opts;
+  const { round, groupCode, order, lanes, series, rotate, part } = opts;
+  const first = part?.firstSeries ?? 1;
   const heats: Heat[] = [];
   for (let i = 0, index = 0; i < order.length; i += lanes, index++) {
     const shooters = order.slice(i, i + lanes);
     const phases = Array.from({ length: series }, (_, p) =>
       shooters.map((entryId, s) => {
-        if (!rotate) return { entryId, knockdown: p + 1, lane: s + 1 };
+        if (!rotate) return { entryId, knockdown: first + p, lane: s + 1 };
         const kd = ((s + p) % lanes) + 1;
         return { entryId, knockdown: kd, lane: kd };
       }),
     );
-    heats.push({ round, groupCode, index, shooters, phases });
+    heats.push({ round, groupCode, ...(part && { part }), index, shooters, phases });
   }
   return heats;
 }
 
-/** The qualification schedule: per round, every group in the given order (Junior first). */
+/**
+ * The qualification schedule: per round, every group in the given order (Junior first). A round of more
+ * series than a group shoots in a row goes round again: everyone's first turn, then everyone's second.
+ */
 export function buildSchedule(opts: {
   groupOrder: readonly string[];
   ordersByGroup: Readonly<Record<string, readonly string[]>>;
@@ -93,20 +111,29 @@ export function buildSchedule(opts: {
 }): Heat[] {
   const { groupOrder, ordersByGroup, rounds, format, seriesOf } = opts;
   const heats: Heat[] = [];
+  const turn = format.seriesPerRound;
   for (let round = 1; round <= rounds; round++) {
-    for (const groupCode of groupOrder) {
-      const series = seriesOf?.(round, groupCode) ?? format.seriesPerRound;
-      if (series === 0) continue;
-      heats.push(
-        ...groupHeats({
-          round,
-          groupCode,
-          order: ordersByGroup[groupCode] ?? [],
-          lanes: format.lanes,
-          series,
-          rotate: format.rotate,
-        }),
-      );
+    const groups = groupOrder.map((groupCode) => {
+      const series = seriesOf?.(round, groupCode) ?? turn;
+      return { groupCode, series, turns: Math.ceil(series / turn) };
+    });
+    const turns = Math.max(0, ...groups.map((g) => g.turns));
+    for (let n = 1; n <= turns; n++) {
+      for (const { groupCode, series, turns: of } of groups) {
+        if (n > of) continue;
+        const firstSeries = (n - 1) * turn + 1;
+        heats.push(
+          ...groupHeats({
+            round,
+            groupCode,
+            order: ordersByGroup[groupCode] ?? [],
+            lanes: format.lanes,
+            series: Math.min(turn, series - firstSeries + 1),
+            rotate: format.rotate,
+            ...(of > 1 && { part: { n, of, firstSeries, seriesInRound: series } }),
+          }),
+        );
+      }
     }
   }
   return heats;

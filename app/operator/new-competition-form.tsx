@@ -63,7 +63,7 @@ export function NewCompetitionForm({ setups, defaults }: { setups: { id: string;
       ) : (
         <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3.5">
           <p className="text-sm text-muted">
-            Volgens het WSA-reglement, junior en volwassenen apart. Ronde 1: iedereen 4 reeksen op variant 1 (groot naar klein). Ronde 2: de volwassenen 2 reeksen op variant 2 (allemaal klein). 2:30 per reeks.
+            Volgens het WSA-reglement, junior en volwassenen apart. Ronde 1: iedereen 4 reeksen op variant 1 (groot naar klein), telkens 2 na elkaar en dan de volgende groep. Ronde 2: de volwassenen 2 reeksen op variant 2 (allemaal klein). 2:30 per reeks.
           </p>
           <label className="flex flex-col gap-1.5 text-sm font-medium">
             Schutters tegelijk aan de lijn

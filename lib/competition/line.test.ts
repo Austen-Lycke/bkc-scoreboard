@@ -94,9 +94,9 @@ describe("the line on a cards day (WSA)", () => {
     log.emit("status.set", { status: "round1" });
     const state = log.state();
     const schedule = competitionSchedule(state);
-    const { heatIndex } = onTheLine(state, schedule, competitionProgress(state, schedule), { line: { heatKey: heatKey(schedule[2]), index: 2 } });
-    expect(heatIndex).toBe(2);
-    expect(phaseDone(state, schedule[2].round)).toBe(true);
+    const { heatIndex } = onTheLine(state, schedule, competitionProgress(state, schedule), { line: { heatKey: heatKey(schedule[4]), index: 4 } });
+    expect(heatIndex).toBe(4);
+    expect(phaseDone(state, schedule[4].round)).toBe(true);
   });
 
   it("ignores the pointer on a Spanish day, and the jump (focus) on a cards day", () => {

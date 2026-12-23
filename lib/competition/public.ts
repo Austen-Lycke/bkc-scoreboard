@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ageOn, JUNIOR_AGE_LIMIT, maxPassScore, passKey, publicDisplayName, publicNameParts, scorePass, type Setup, type TieState } from "@/lib/scoring";
+import { ageOn, JUNIOR_AGE_LIMIT, maxPassScore, passKey, publicDisplayName, publicNameParts, scorePass, type Heat, type Setup, type TieState } from "@/lib/scoring";
 import {
   competitionProgress,
   competitionSchedule,
@@ -7,11 +7,15 @@ import {
   groupName,
   groupsInShootingOrder,
   onTheLine,
+  partName,
   passColumns,
   passLabel,
   entryTotal,
   passOf,
   roundTitle,
+  sameTurn,
+  seriesInRound,
+  seriesNumber,
   standingsFor,
 } from "./derive";
 import { groupOfRank, groupsOf, knockoutOf, setupFor, type CompetitionState } from "./state";
@@ -83,7 +87,7 @@ export interface PublicView {
   /** The heat on the line now (from saved passes; taps before saving stay on the venue TV). */
   current: {
     round: number;
-    /** "Ronde 2", "Halve finale", "Finale · reeks 3". */
+    /** "Ronde 1 · 2de helft", "Halve finale", "Finale · reeks 3". */
     roundLabel: string;
     rankName: string;
     heatNumber: number;
@@ -188,6 +192,7 @@ export function publicView(state: CompetitionState, live?: CompetitionLive | nul
   // A cards day: the beurt the operator put on the line, which may be ahead of the typed cards.
   const line = onTheLine(state, schedule, progress, { line: live?.lineHeat ? { heatKey: live.lineHeat } : null });
   const heat = line.heatIndex === null ? null : schedule[line.heatIndex];
+  const roundLabel = (h: Heat) => [roundTitle(state, h.round), partName(h)].filter(Boolean).join(" · ");
   let current: PublicView["current"] = null;
   if (heat) {
     const standings = standingsFor(state, heat.groupCode);
@@ -204,12 +209,12 @@ export function publicView(state: CompetitionState, live?: CompetitionLive | nul
     };
     current = {
       round: heat.round,
-      roundLabel: roundTitle(state, heat.round),
+      roundLabel: roundLabel(heat),
       rankName: groupName(state, heat.groupCode),
       heatNumber: heat.index + 1,
-      heatsInRank: schedule.filter((h) => h.round === heat.round && h.groupCode === heat.groupCode).length,
+      heatsInRank: schedule.filter((h) => sameTurn(h, heat)).length,
       swapped: state.format.rotate && phaseIndex > 0,
-      series: !state.format.rotate && heat.phases.length > 1 ? phaseIndex + 1 : null,
+      series: !state.format.rotate && seriesInRound(heat) > 1 ? seriesNumber(heat, phaseIndex + 1) : null,
       setup,
       shooters: phase.map((s) => {
         const pass = passNow(s.entryId, s.knockdown);
@@ -279,7 +284,7 @@ export function publicView(state: CompetitionState, live?: CompetitionLive | nul
     current,
     next: (line.heatIndex === null ? [] : schedule.slice(line.heatIndex + 1, line.heatIndex + 4)).map((h) => ({
       round: h.round,
-      roundLabel: roundTitle(state, h.round),
+      roundLabel: roundLabel(h),
       rankName: groupName(state, h.groupCode),
       heatNumber: h.index + 1,
       shooterIds: h.shooters.map(shooterIdOf),

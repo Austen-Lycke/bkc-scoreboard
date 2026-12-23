@@ -44,7 +44,7 @@ a spreadsheet. The app covers the whole day:
 | Discipline | Setup | Format |
 | --- | --- | --- |
 | **Spanish knockdown** | 7 plates: top row 3 · 6 · 10 · 3, bottom row 2 · 4 · 2 (30 per pass) | Shooters in pairs on two knockdown frames, swapping after every pass. 2 rounds, 4 passes each (max 120). |
-| **WSA** | Variant 1: five plates from 80 mm to 40 mm, worth 2–10 points. Variant 2: five 40 mm plates, worth 10 each. | Up to 15 shooters at once, one frame each, with timed series. Scored from the scorecard, by the WSA rulebook: round 1 is 4 series on variant 1, round 2 is 2 series on variant 2 for the adults (max 220). Then an optional semi-final and elimination final for the adults: the best half (rounded up, ties included) goes on, then 30 → 20 → 10 → 8 → 6 → 4 → 3 → 2. Ties are settled with an extra series. |
+| **WSA** | Variant 1: five plates from 80 mm to 40 mm, worth 2–10 points. Variant 2: five 40 mm plates, worth 10 each. | Up to 15 shooters at once, one frame each, with timed series. Scored from the scorecard, by the WSA rulebook: round 1 is 4 series on variant 1 (2 in a row, then the next group, and round again), round 2 is 2 series on variant 2 for the adults (max 220). Then an optional semi-final and elimination final for the adults: the best half (rounded up, ties included) goes on, then 30 → 20 → 10 → 8 → 6 → 4 → 3 → 2. Ties are settled with an extra series. |
 
 There are five ranks (Junior, 3de, 2de, 1ste and Ereklasse), and each is ranked on its own.
 

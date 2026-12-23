@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { heatKey, START_COUNTDOWN_SECONDS, startMoments, type CompetitionState, type StartMoment } from "@/lib/competition";
+import { heatKey, seriesNumber, START_COUNTDOWN_SECONDS, startMoments, type CompetitionState, type StartMoment } from "@/lib/competition";
 import type { LiveRecord } from "@/lib/offline/db";
 import type { Heat } from "@/lib/scoring";
 import { playGo, playTick } from "@/components/sound";
@@ -15,7 +15,7 @@ function momentsOf(state: CompetitionState, live: LiveRecord | undefined, heat: 
   if (!heat) return [];
   const key = heatKey(heat);
   const timing = state.format.timing;
-  if (timing && live?.seriesTimer?.heatKey === key) return startMoments(timing, heat.phases.length, live.seriesTimer);
+  if (timing && live?.seriesTimer?.heatKey === key) return startMoments(timing, heat.phases.length, live.seriesTimer).map((m) => ({ ...m, series: seriesNumber(heat, m.series) }));
   return live?.lineStart?.heatKey === key ? [{ at: Date.parse(live.lineStart.at), lead: START_COUNTDOWN_SECONDS, series: null }] : [];
 }
 

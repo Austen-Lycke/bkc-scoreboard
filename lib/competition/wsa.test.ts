@@ -7,11 +7,13 @@ import {
   entriesOfGroup,
   heatKey,
   knockoutPlan,
+  partName,
   passColumns,
   passLabel,
   pendingShootoffs,
   platePoints,
   publicView,
+  seriesName,
   setupFor,
   shootoffHeat,
   shootoffSetup,
@@ -67,14 +69,46 @@ describe("a WSA day", () => {
     const state = buildState(wsa());
     expect(state.rejected).toEqual([]);
     const schedule = competitionSchedule(state);
-    expect(schedule.map((h) => `${h.round}:${h.groupCode}:${h.shooters.length}`)).toEqual(["1:junior:3", "1:volwassenen:14", "2:volwassenen:14"]);
-    // Round 1 is 4 series, round 2 is 2, everyone on the same frame throughout.
+    expect(schedule.map((h) => `${h.round}:${h.groupCode}:${h.shooters.length}`)).toEqual(["1:junior:3", "1:volwassenen:14", "1:junior:3", "1:volwassenen:14", "2:volwassenen:14"]);
+    // Everyone on the same frame throughout, 2 series in a row.
     const lanes = Array.from({ length: 14 }, (_, i) => i + 1);
-    expect(schedule[1].phases.map((ph) => ph.map((s) => s.lane))).toEqual(Array(4).fill(lanes));
-    expect(schedule[2].phases.map((ph) => ph.map((s) => s.lane))).toEqual(Array(2).fill(lanes));
+    for (const i of [1, 3, 4]) expect(schedule[i].phases.map((ph) => ph.map((s) => s.lane))).toEqual(Array(2).fill(lanes));
     const round1 = ["R1 reeks 1", "R1 reeks 2", "R1 reeks 3", "R1 reeks 4"];
     expect(passColumns(state, "junior").map((c) => passLabel(c))).toEqual(round1);
     expect(passColumns(state, "volwassenen").slice(0, 6).map((c) => passLabel(c))).toEqual([...round1, "R2 reeks 1", "R2 reeks 2"]);
+  });
+
+  it("shoots round 1 in two halves: every group 2 series, then every group its other 2", () => {
+    const state = buildState(wsa());
+    const schedule = competitionSchedule(state);
+    expect(schedule.map((h) => [h.round, h.groupCode, partName(h), h.phases.map((ph) => ph[0].knockdown)])).toEqual([
+      [1, "junior", "1ste helft", [1, 2]],
+      [1, "volwassenen", "1ste helft", [1, 2]],
+      [1, "junior", "2de helft", [3, 4]],
+      [1, "volwassenen", "2de helft", [3, 4]],
+      [2, "volwassenen", null, [1, 2]],
+    ]);
+    // The same shooters, but a beurt of its own: the timer and the line pointer must not mix them up.
+    expect(new Set(schedule.map(heatKey)).size).toBe(5);
+    expect(schedule[2].phases.map((_, i) => seriesName(schedule[2], i + 1))).toEqual(["Reeks 3", "Reeks 4"]);
+  });
+
+  it("goes past every beurt of a big group before the second half starts", () => {
+    const snapshot = wsa();
+    snapshot.competition.format = { ...snapshot.competition.format!, lanes: 5 };
+    const round1 = competitionSchedule(buildState(snapshot)).filter((h) => h.round === 1);
+    const half = ["junior:0", "volwassenen:0", "volwassenen:1", "volwassenen:2"];
+    expect(round1.map((h) => `${h.groupCode}:${h.index}`)).toEqual([...half, ...half]);
+    expect(round1.map((h) => h.part!.n)).toEqual([1, 1, 1, 1, 2, 2, 2, 2]);
+  });
+
+  it("shows the website the half and the series of the round", () => {
+    const log = makeLog(wsa());
+    const state = play(log, distinctScores(log.state()), (s) => competitionProgress(s).heatIndex === 2);
+    const view = publicView(state);
+    expect(view.current).toMatchObject({ roundLabel: "Ronde 1 · 2de helft", rankName: "Junior", series: 3, heatNumber: 1, heatsInRank: 1 });
+    expect(view.current!.shooters[0].col).toBe(2);
+    expect(view.next.map((n) => n.roundLabel)).toEqual(["Ronde 1 · 2de helft", "Ronde 2"]);
   });
 
   it("takes typed points that the plates of the round can make, and refuses typos", () => {
@@ -289,7 +323,7 @@ describe("a WSA day", () => {
     const log = makeLog(wsa());
     log.emit("knockout.set", { semifinal: false, final: false });
     const state = play(log, distinctScores(log.state()));
-    expect(competitionSchedule(state)).toHaveLength(3);
+    expect(competitionSchedule(state)).toHaveLength(5);
     expect(standingsFor(state, "volwassenen").complete).toBe(true);
     expect(passColumns(state)).toHaveLength(6);
   });

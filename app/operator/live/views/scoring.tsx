@@ -12,6 +12,7 @@ import {
   groupsInShootingOrder,
   heatKey,
   onTheLine,
+  partName,
   passOf,
   START_COUNTDOWN_SECONDS,
   roundName,
@@ -43,8 +44,8 @@ export function useLineup() {
   return { schedule, progress, focusIndex, heatIndex, heat, phaseIndex };
 }
 
-/** "Volwassenen · ronde 1 · beurt 2". */
-export const heatTitle = (state: CompetitionState, heat: Heat) => `${groupName(state, heat.groupCode)} · ${roundName(state, heat.round)} · beurt ${heat.index + 1}`;
+/** "Volwassenen · ronde 1 · 2de helft · beurt 2". */
+export const heatTitle = (state: CompetitionState, heat: Heat) => [groupName(state, heat.groupCode), roundName(state, heat.round), partName(heat), `beurt ${heat.index + 1}`].filter(Boolean).join(" · ");
 
 /**
  * Scoring the heat that's shooting. Plates (Spanish): one panel per knockdown to tap. Points (WSA):

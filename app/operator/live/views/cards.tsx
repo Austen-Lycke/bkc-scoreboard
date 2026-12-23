@@ -9,6 +9,7 @@ import {
   heatKey,
   openHeats,
   passOf,
+  seriesName,
   setupFor,
   undoActions,
   undoScoreDrafts,
@@ -220,7 +221,7 @@ export function CardsView() {
           : "Opslaan";
   const firstBad = invalid[0];
   const badText = firstBad
-    ? `KD ${heat.phases.find((ph) => ph.includes(firstBad))?.find((x) => x === firstBad)?.lane ?? ""}${series > 1 ? `, reeks ${heat.phases.findIndex((ph) => ph.includes(firstBad)) + 1}` : ""}: ${[
+    ? `KD ${heat.phases.find((ph) => ph.includes(firstBad))?.find((x) => x === firstBad)?.lane ?? ""}${series > 1 ? `, ${seriesName(heat, heat.phases.findIndex((ph) => ph.includes(firstBad)) + 1).toLowerCase()}` : ""}: ${[
         ...new Set(invalid.map((x) => drafts[keyOf(heat, x)])),
       ].join(", ")} kan niet op deze platen (${setup.targets.map((t) => t.points).join("·")}).`
     : null;
@@ -276,10 +277,10 @@ export function CardsView() {
             <span className={name}>Schutter</span>
             {heat.phases.map((_, p) => (
               <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
-                {series === 1 ? "Punten" : `Reeks ${p + 1}`}
+                {series === 1 ? "Punten" : seriesName(heat, p + 1)}
               </span>
             ))}
-            <span className="text-right">Ronde</span>
+            <span className="text-right">{heat.part ? "Samen" : "Ronde"}</span>
           </div>
           <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
             {heat.phases[0].map((spot, row) => {
@@ -309,7 +310,7 @@ export function CardsView() {
                         }}
                         inputMode="numeric"
                         enterKeyHint={row === heat.phases[0].length - 1 && p === series - 1 ? "done" : "next"}
-                        aria-label={`${entryName(state, s.entryId)}, ${series === 1 ? "punten" : `reeks ${p + 1}`}`}
+                        aria-label={`${entryName(state, s.entryId)}, ${series === 1 ? "punten" : seriesName(heat, p + 1).toLowerCase()}`}
                         aria-invalid={bad}
                         disabled={finished}
                         value={typing[key] ?? (value === undefined ? "" : String(value))}

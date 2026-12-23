@@ -375,8 +375,26 @@ export const roundTitle = (state: CompetitionState, round: number) => {
 export const shootoffHeat = (groupCode: string, participants: readonly string[]): Heat =>
   groupHeats({ round: 0, groupCode, order: participants, lanes: participants.length, series: 1, rotate: false })[0];
 
-/** Heat identity that survives re-pairing: round, group and the shooters in it. */
-export const heatKey = (heat: Heat) => `${heat.round}:${heat.groupCode}:${heat.shooters.join("+")}`;
+/** Heat identity that survives re-pairing: round (and which turn of it), group and the shooters in it. */
+export const heatKey = (heat: Heat) => `${heat.round}${heat.part && heat.part.n > 1 ? `.${heat.part.n}` : ""}:${heat.groupCode}:${heat.shooters.join("+")}`;
+
+/** Whether two heats belong together: the same round (and turn of it) of the same group. */
+export const sameTurn = (a: Heat, b: Heat) => a.round === b.round && a.groupCode === b.groupCode && a.part?.n === b.part?.n;
+
+/** "2de helft" of a round that is shot in two turns, or null when it's shot in one go. */
+export function partName({ part }: Heat): string | null {
+  if (!part) return null;
+  return part.of === 2 ? `${part.n === 1 ? "1ste" : "2de"} helft` : `deel ${part.n}`;
+}
+
+/** How many series the round of a heat has, its other turns included. */
+export const seriesInRound = (heat: Heat) => heat.part?.seriesInRound ?? heat.phases.length;
+
+/** The number in its round of the `s`-th series (from 1) of a heat: the second half of round 1 starts at 3. */
+export const seriesNumber = (heat: Heat, s: number) => (heat.part?.firstSeries ?? 1) + s - 1;
+
+/** "Reeks 3", or just "Reeks" when the round has only one. */
+export const seriesName = (heat: Heat, s: number) => (seriesInRound(heat) === 1 ? "Reeks" : `Reeks ${seriesNumber(heat, s)}`);
 
 /**
  * Ties that need (another) afkamping, in shooting order: a tie on a cut line blocks the next stage

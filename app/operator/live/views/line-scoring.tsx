@@ -14,6 +14,9 @@ import {
   pauseTimer,
   phaseDone,
   resumeTimer,
+  sameTurn,
+  seriesInRound,
+  seriesName,
   setupFor,
   timerStep,
   type CompetitionState,
@@ -129,15 +132,13 @@ function useLineTimer(heat: Heat, onStart?: (series: number) => void) {
 
 type LineTimer = ReturnType<typeof useLineTimer>;
 
-const seriesName = (series: number, s: number) => (series === 1 ? "Reeks" : `Reeks ${s}`);
-
 /** A series running or paused: the card turns ink with the clock the TV shows. `last` says what follows the last series. */
 function TimerCard({ heat, timer, last }: { heat: Heat; timer: LineTimer; last: string }) {
   const { state } = useComp();
   const { timing, step, series, start, change, paused } = timer;
   if (!timing || !step) return null;
   const finished = state.status === "finished";
-  const nameOf = (s: number) => seriesName(series, s);
+  const nameOf = (s: number) => seriesName(heat, s);
   const s = step.kind === "recover" ? step.next : step.kind === "done" ? series : step.series;
   const label =
     step.kind === "ready"
@@ -148,14 +149,14 @@ function TimerCard({ heat, timer, last }: { heat: Heat; timer: LineTimer; last: 
         ? `Herstel · ${nameOf(step.next).toLowerCase()} start zo`
         : step.kind === "paused"
           ? `Gepauzeerd · ${nameOf(step.series).toLowerCase()}`
-          : `${nameOf(s)}${series > 1 ? ` van ${series}` : ""} · loopt op TV`;
+          : `${nameOf(s)}${seriesInRound(heat) > 1 ? ` van ${seriesInRound(heat)}` : ""} · loopt op TV`;
   const clock = step.kind === "ready" ? String(step.left) : step.kind === "done" ? "" : formatClock(step.left);
   const share = step.kind === "series" || step.kind === "paused" || step.kind === "recover" ? 1 - step.left / step.total : 0;
   const after =
     step.kind === "paused"
       ? "Hervatten telt eerst 3-2-1 af op de TV."
       : s < series
-        ? `Daarna ${timing.recoverSeconds} s herstel, dan start reeks ${s + 1} vanzelf.`
+        ? `Daarna ${timing.recoverSeconds} s herstel, dan start ${nameOf(s + 1).toLowerCase()} vanzelf.`
         : last;
   return (
     <section
@@ -200,7 +201,7 @@ function TimerCard({ heat, timer, last }: { heat: Heat; timer: LineTimer; last: 
                   });
                 }}
               >
-                {step.series < series ? `Naar reeks ${step.series + 1} →` : "Reeks beëindigen"}
+                {step.series < series ? `Naar ${nameOf(step.series + 1).toLowerCase()} →` : "Reeks beëindigen"}
               </Pill>
             )}
           </>
@@ -268,7 +269,7 @@ function LineLayout({
   const finished = state.status === "finished";
   // The series can end by themselves while it asks: then there's nothing left to confirm.
   const confirming = asking && (running || paused);
-  const nameOf = (s: number) => seriesName(series, s);
+  const nameOf = (s: number) => seriesName(heat, s);
   const tryNext = onNext && (() => (running || paused ? setAsking(true) : onNext()));
   // Where "Volgende beurt" is the next step, it's the yellow button of the card, not a second one at the side.
   const nextIsStep = !!onNext && state.status !== "prepared" && (!timing || done);
@@ -282,7 +283,7 @@ function LineLayout({
           onClick={() => start(p + 1)}
           className="cursor-pointer text-sm font-semibold underline underline-offset-4 disabled:opacity-35"
         >
-          {except === null ? `${nameOf(p + 1)} opnieuw` : `of start reeks ${p + 1}`}
+          {except === null ? `${nameOf(p + 1)} opnieuw` : `of start ${nameOf(p + 1).toLowerCase()}`}
         </button>
       ),
     );
@@ -301,7 +302,7 @@ function LineLayout({
             </Pill>
             {timing && (
               <button type="button" onClick={() => start(from)} className="cursor-pointer text-sm font-semibold underline underline-offset-4">
-                of start meteen reeks {from}
+                of start meteen {nameOf(from).toLowerCase()}
               </button>
             )}
           </>
@@ -333,7 +334,7 @@ function LineLayout({
         actions={
           <>
             <Pill tone="yellow" size="xl" disabled={finished} onClick={() => start(from)}>
-              <span aria-hidden>▶</span> {series === 1 ? "Start reeks" : `Start reeks ${from}`}
+              <span aria-hidden>▶</span> Start {nameOf(from).toLowerCase()}
             </Pill>
             {series > 1 && <span className="flex flex-wrap gap-x-4 gap-y-1">{others(from)}</span>}
           </>
@@ -417,7 +418,7 @@ function NextUpCard({
         <Panel className="flex flex-col gap-4 px-6 py-6">
           <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">
             {next
-              ? `Hierna · ${next.groupCode !== heat?.groupCode || next.round !== heat?.round ? heatTitle(state, next) : `beurt ${next.index + 1}`}`
+              ? `Hierna · ${!heat || !sameTurn(next, heat) ? heatTitle(state, next) : `beurt ${next.index + 1}`}`
               : "Hierna"}
           </span>
           {next ? (
@@ -446,7 +447,7 @@ function OpenCards({ behind }: { behind: { heat: Heat; open: number }[] }) {
   const { state } = useComp();
   const { goTo } = useNav();
   const total = behind.reduce((n, h) => n + h.open, 0);
-  const mixed = behind.some((b) => b.heat.round !== behind[0].heat.round || b.heat.groupCode !== behind[0].heat.groupCode);
+  const mixed = behind.some((b) => !sameTurn(b.heat, behind[0].heat));
   return (
     <section className="flex flex-col items-start gap-2 rounded-[1.5rem] border-2 border-yellow bg-yellow-light px-6 py-6">
       <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">Kaarten</span>
@@ -477,7 +478,7 @@ function LineRoster({ state, heat }: { state: CompetitionState; heat: Heat }) {
         <span className={name}>Op de lijn</span>
         {heat.phases.map((_, p) => (
           <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
-            {series === 1 ? "Punten" : `Reeks ${p + 1}`}
+            {seriesInRound(heat) === 1 ? "Punten" : seriesName(heat, p + 1)}
           </span>
         ))}
         <span className="text-right">Totaal</span>

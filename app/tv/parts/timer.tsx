@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { heatKey, secondsAfterPause, timerStep, type CompetitionState, type TimerStep } from "@/lib/competition";
+import { heatKey, secondsAfterPause, seriesInRound, seriesName, timerStep, type CompetitionState, type TimerStep } from "@/lib/competition";
 import type { LiveRecord } from "@/lib/offline/db";
 import type { Heat } from "@/lib/scoring";
 import { formatClock, useNow } from "@/components/use-now";
@@ -18,25 +18,27 @@ export function TvSeriesBox({ state, live, heat }: { state: CompetitionState; li
   const step: TimerStep | null = timer ? timerStep(timing, heat.phases.length, timer, now) : null;
   const series = heat.phases.length;
 
-  // Not started, or the 3-2-1 is on: series 1, full length.
-  let label = series > 1 ? "Reeks 1" : "Reeks";
-  let sub = series > 1 ? `van ${series}` : "";
+  const inRound = seriesInRound(heat);
+
+  // Not started, or the 3-2-1 is on: the first series, full length.
+  let label = seriesName(heat, 1);
+  let sub = inRound > 1 ? `van ${inRound}` : "";
   let clock = formatClock(timing.seriesSeconds);
   let gone = 0;
   let warn = false;
   if (step?.kind === "ready") {
     // Counting down to it: the series with the time it will have.
-    label = series > 1 ? `Reeks ${step.series}` : "Reeks";
+    label = seriesName(heat, step.series);
     const left = secondsAfterPause(timing, series, timer!);
     clock = formatClock(left);
     gone = 1 - left / timing.seriesSeconds;
   } else if (step?.kind === "paused") {
     label = "Pauze";
-    sub = series > 1 ? `Reeks ${step.series}` : "";
+    sub = inRound > 1 ? seriesName(heat, step.series) : "";
     clock = formatClock(step.left);
     gone = 1 - step.left / step.total;
   } else if (step?.kind === "series") {
-    label = series > 1 ? `Reeks ${step.series}` : "Reeks";
+    label = seriesName(heat, step.series);
     clock = formatClock(step.left);
     gone = 1 - step.left / step.total;
     warn = step.left <= 10;
@@ -94,7 +96,7 @@ export function SeriesPaused({ state, live, heat }: { state: CompetitionState; l
   if (!heat || !timing || !timer?.pausedAt) return null;
   const step = timerStep(timing, heat.phases.length, timer, 0);
   if (step.kind !== "paused") return null;
-  const left = `${heat.phases.length > 1 ? `Reeks ${step.series} · ` : ""}nog ${formatClock(step.left)}`;
+  const left = `${seriesInRound(heat) > 1 ? `${seriesName(heat, step.series)} · ` : ""}nog ${formatClock(step.left)}`;
   return <PausedOverlay key={timer.pausedAt} pausedAt={Date.parse(timer.pausedAt)} left={left} />;
 }
 

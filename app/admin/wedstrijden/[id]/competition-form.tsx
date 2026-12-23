@@ -109,7 +109,7 @@ export function CompetitionForm({
               </div>
             ))}
             {!wsa.oldRules && (
-              <p className="text-[0.8125rem] text-muted">Volgens het WSA-reglement: ronde 1 is 4 reeksen voor iedereen, ronde 2 is 2 reeksen voor de volwassenen.</p>
+              <p className="text-[0.8125rem] text-muted">Volgens het WSA-reglement: ronde 1 is 4 reeksen voor iedereen, telkens 2 na elkaar en dan de volgende groep; ronde 2 is 2 reeksen voor de volwassenen.</p>
             )}
             {wsa.oldRules && !started && (
               <p className="text-[0.8125rem] font-semibold">Deze wedstrijd volgt nog de oude regels. Klik op Opslaan om ze volgens het WSA-reglement te zetten.</p>

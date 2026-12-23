@@ -1,7 +1,7 @@
 "use client";
 
 import { emit } from "@/lib/offline/store";
-import { entryName, entryShortName, groupName, heatKey, pendingShootoffs, roundName, statusForRound } from "@/lib/competition";
+import { entryName, entryShortName, groupName, heatKey, partName, pendingShootoffs, roundName, statusForRound } from "@/lib/competition";
 import type { Heat } from "@/lib/scoring";
 import { useComp, useNav } from "../context";
 import { BREAK_MINUTES, setPhase } from "../phase";
@@ -31,7 +31,7 @@ export function NextUp({ next }: { next: Heat[] }) {
                 <div className="truncate text-sm font-semibold">{h.shooters.map((e) => entryName(state, e)).join(" & ")}</div>
               )}
               <div className="text-xs text-muted first-letter:uppercase">
-                {roundName(state, h.round)} · {groupName(state, h.groupCode)} · beurt {h.index + 1}
+                {[roundName(state, h.round), partName(h), groupName(state, h.groupCode)].filter(Boolean).join(" · ")} · beurt {h.index + 1}
               </div>
             </div>
           </div>

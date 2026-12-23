@@ -8,9 +8,11 @@ import {
   heatKey,
   knockoutOf,
   knockoutRounds,
+  partName,
   passColumns,
   passOf,
   roundTitle,
+  sameTurn,
   setupFor,
   stageOfRound,
   standingsFor,
@@ -55,7 +57,7 @@ export function LiveHeat({
   const phase = heat.phases[phaseIndex];
   const knockdowns = state.format.lanes;
   const setup = setupFor(state, heat.groupCode, heat.round);
-  const heatsInRank = schedule.filter((h) => h.round === heat.round && h.groupCode === heat.groupCode).length;
+  const heatsInRank = schedule.filter((h) => sameTurn(h, heat)).length;
   const next = schedule[heatIndex + 1];
   const hitsOf = (entryId: string, kd: number) => live?.drafts[passKey(entryId, heat.round, kd)] ?? passOf(state, entryId, heat.round, kd)?.hits ?? [];
   const liveTotal = (entryId: string, kd: number) =>
@@ -266,7 +268,9 @@ function Move({ m, size }: { m: number; size: string }) {
  */
 export function LiveLine({ state, live, schedule, heatIndex }: { state: CompetitionState; live: LiveRecord | undefined; schedule: Heat[]; heatIndex: number }) {
   const heat = schedule[heatIndex];
-  const heatsInGroup = schedule.filter((h) => h.round === heat.round && h.groupCode === heat.groupCode).length;
+  const heatsInGroup = schedule.filter((h) => sameTurn(h, heat)).length;
+  // "2de helft · beurt 1 van 2".
+  const turn = [partName(heat), heatsInGroup > 1 && `beurt ${heat.index + 1} van ${heatsInGroup}`].filter(Boolean).join(" · ");
   const next = schedule[heatIndex + 1];
   const spots = heat.phases[0];
 
@@ -316,7 +320,7 @@ export function LiveLine({ state, live, schedule, heatIndex }: { state: Competit
       : stage === "semifinal"
         ? ko.final && "De finale, na de scores"
         : heat.shooters.length > (ko.rules === "wsa" ? 2 : ko.podium) && "De volgende reeks van de finale, na de scores";
-  const nextMeta = next && (next.round !== heat.round || next.groupCode !== heat.groupCode) ? `${heatMeta(state, next)}: ` : "";
+  const nextMeta = next && !sameTurn(next, heat) ? `${[heatMeta(state, next), partName(next)].filter(Boolean).join(" · ")}: ` : "";
 
   const grid: CSSProperties = {
     gridTemplateColumns: [z.placeCol, "minmax(0,1fr)", z.laneCol, ...(showEarlier ? [z.earlierCol] : []), ...cols.map(() => z.scoreCol), z.totalCol].join(" "),
@@ -329,11 +333,7 @@ export function LiveLine({ state, live, schedule, heatIndex }: { state: Competit
           <span className={`${COND} text-[3.5rem] font-extrabold tracking-[0.04em] text-yellow`}>BKC</span>
           <div className="flex min-w-0 flex-col gap-1">
             <span className={`${COND} truncate text-[4.5rem] font-bold uppercase leading-[0.9]`}>{heatMeta(state, heat)}</span>
-            {heatsInGroup > 1 && (
-              <span className="truncate text-[2rem] text-white/75">
-                Beurt {heat.index + 1} van {heatsInGroup}
-              </span>
-            )}
+            {turn && <span className="truncate text-[2rem] text-white/75 first-letter:uppercase">{turn}</span>}
           </div>
         </div>
         {state.format.timing && <TvSeriesBox state={state} live={live} heat={heat} />}

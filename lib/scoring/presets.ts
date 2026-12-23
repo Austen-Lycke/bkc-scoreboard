@@ -55,7 +55,8 @@ export const WSA_LANES = 15;
 
 /**
  * The WSA day, by the WSA rulebook: up to 15 shooters on their own frame, in timed series, Junior and
- * adults (all adult ranks together) ranked apart. Round 1 is 4 series on variant 1 for everyone, round 2
+ * adults (all adult ranks together) ranked apart. Round 1 is 4 series on variant 1 for everyone, in
+ * two halves: every group shoots 2 in a row, then every group its other 2. Round 2
  * is 2 series on variant 2 for the adults, then their optional semi-final and final on the plates of
  * round 2. A tie is settled with an extra series.
  */

@@ -110,7 +110,10 @@ export interface QualificationRound {
 export interface CompetitionFormat {
   /** Shooters on the line at the same time, one per knockdown (frame). */
   lanes: number;
-  /** Scored series (passes) per shooter per qualification round, unless `qualification` says otherwise. */
+  /**
+   * Scored series (passes) per shooter per qualification round. With `qualification`: how many series a
+   * group shoots in a row; a round with more is shot in turns, so the next group shoots in between.
+   */
   seriesPerRound: number;
   /** After each series every shooter moves on to the next knockdown. Needs `seriesPerRound === lanes`. */
   rotate: boolean;

@@ -12,6 +12,7 @@ import {
   entryTotal,
   groupsInShootingOrder,
   heatKey,
+  partName,
   isShootingStatus,
   knockoutOf,
   knockoutPlan,
@@ -108,7 +109,7 @@ export function OrderView() {
                   const rounds = scheduled(h)
                     .map(({ s, i }) => {
                       const done = s.phases.flat().every((a) => state.passes.has(passKey(a.entryId, s.round, a.knockdown)));
-                      return `R${s.round} ${i === current ? "nu" : done ? "✓" : "nog"}`;
+                      return `R${s.round}${s.part ? ` ${partName(s)}` : ""} ${i === current ? "nu" : done ? "✓" : "nog"}`;
                     })
                     .join(" · ");
                   return (
