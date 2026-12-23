@@ -8,7 +8,6 @@ import {
   entryTotal,
   heatKey,
   openHeats,
-  openShooters,
   passOf,
   setupFor,
   undoActions,
@@ -19,9 +18,10 @@ import { buzz } from "@/lib/haptics";
 import { offlineDb } from "@/lib/offline/db";
 import { emitMany, updateLive } from "@/lib/offline/store";
 import { achievableScores, passKey, type Heat } from "@/lib/scoring";
-import { Empty, Kbd, Panel, Pill } from "@/components/ui";
+import { Empty, Panel, Pill } from "@/components/ui";
 import { useComp, useNav } from "../context";
 import { useAutoPhase } from "../phase";
+import { rosterClasses } from "./roster";
 import { heatTitle, useLineup } from "./scoring";
 import { FinishedBanner } from "./scoring-banners";
 
@@ -58,7 +58,7 @@ export function CardsView() {
   }
   const setup = heat ? setupFor(state, heat.groupCode, heat.round) : null;
   const allowed = setup ? achievableScores(setup) : new Set<number>();
-  /** Row-major: frame by frame, series 1 then 2, as on a scorecard. */
+  /** Row-major: frame by frame, series after series, as on a scorecard. */
   const cells = heat ? heat.phases[0].flatMap((_, row) => heat.phases.map((phase) => phase[row])) : [];
   const keyOf = (h: Heat, s: { entryId: string; knockdown: number }) => passKey(s.entryId, h.round, s.knockdown);
   const valueOf = (s: { entryId: string; knockdown: number }) => drafts[keyOf(heat!, s)] ?? passOf(state, s.entryId, heat!.round, s.knockdown)?.score;
@@ -153,33 +153,22 @@ export function CardsView() {
     <button
       type="button"
       onClick={undo}
-      className="flex cursor-pointer items-center gap-3 rounded-[1.125rem] border-[0.09375rem] border-ink bg-surface px-[1.125rem] py-3 text-left transition hover:bg-hover"
+      title={`${lastSave!.passes.length} scores terug naar vóór opslaan`}
+      className="cursor-pointer text-[0.9375rem] font-semibold underline underline-offset-4 hover:text-muted"
     >
-      <span aria-hidden className="text-xl leading-none">
-        ↶
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[0.9375rem] font-bold">Ongedaan maken</span>
-        <span className="block truncate text-xs text-muted">{lastSave!.passes.length} scores terug naar vóór opslaan</span>
-      </span>
+      Ongedaan maken<span className="font-normal text-muted"> · vorige opslag</span>
     </button>
   );
 
   if (!heat || !setup) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pb-7 pt-2 sm:px-8 md:landscape:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.875rem]">
-          {finished && <FinishedBanner />}
-          <Empty>
-            {state.entries.size === 0 ? "Schrijf eerst schutters in." : "Alle kaarten zijn ingetypt. Een score aanpassen kan in Stand."}
-          </Empty>
-          {state.entries.size > 0 && (
-            <div>
-              <Pill onClick={() => goTo("standings")}>Naar de stand</Pill>
-            </div>
-          )}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 pb-7 pt-4 sm:px-8">
+        {finished && <FinishedBanner />}
+        <Empty>{state.entries.size === 0 ? "Schrijf eerst schutters in." : "Alle kaarten zijn ingetypt. Een score aanpassen kan in Stand."}</Empty>
+        <div className="flex flex-wrap items-center gap-5">
+          {state.entries.size > 0 && <Pill onClick={() => goTo("standings")}>Naar de stand</Pill>}
+          {undoButton}
         </div>
-        {undoButton && <aside className="flex flex-none flex-col gap-2.5 md:landscape:w-[clamp(14.375rem,22vw,18.75rem)]">{undoButton}</aside>}
       </div>
     );
   }
@@ -217,10 +206,9 @@ export function CardsView() {
   const groupTotals = entriesOfGroup(state, heat.groupCode).map((e) => (heat.shooters.includes(e.entryId) ? total(e.entryId) : entryTotal(state, e.entryId)));
   const placeOf = (entryId: string) => 1 + groupTotals.filter((t) => t > total(entryId)).length;
 
-  const onLine = heatIndex !== null && schedule[heatIndex] === heat;
-  const missing = openShooters(state, heat).length;
-  // Phone: narrower cells, so a short name still fits beside them.
-  const grid = "grid items-center gap-x-1.5 sm:gap-x-2 grid-cols-[1.5rem_minmax(0,1fr)_repeat(var(--series),3.5rem)_2.5rem] sm:grid-cols-[2.75rem_minmax(0,1fr)_repeat(var(--series),4.25rem)_3.25rem]";
+  const lineHeat = heatIndex !== null ? schedule[heatIndex] : null;
+  const scores = [...allowed].sort((x, y) => x - y);
+  const { grid, name, first } = rosterClasses(series, "cards");
   const saveLabel = finished
     ? "Op slot"
     : justSaved
@@ -230,119 +218,152 @@ export function CardsView() {
         : pending.length === 0
           ? "Typ de punten van de kaarten"
           : "Opslaan";
+  const firstBad = invalid[0];
+  const badText = firstBad
+    ? `KD ${heat.phases.find((ph) => ph.includes(firstBad))?.find((x) => x === firstBad)?.lane ?? ""}${series > 1 ? `, reeks ${heat.phases.findIndex((ph) => ph.includes(firstBad)) + 1}` : ""}: ${[
+        ...new Set(invalid.map((x) => drafts[keyOf(heat, x)])),
+      ].join(", ")} kan niet op deze platen (${setup.targets.map((t) => t.points).join("·")}).`
+    : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pb-7 pt-2 sm:px-8 md:landscape:flex-row">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.875rem]">
-        {open.length > 1 && (
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Beurten met open kaarten">
-            {open.map(({ heat: h, open: n }) => {
-              const on = h === heat;
-              return (
-                <button
-                  key={heatKey(h)}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => (setPicked(heatKey(h)), setTyping({}))}
-                  className={`flex cursor-pointer items-baseline gap-2 rounded-full border-[0.09375rem] px-3.5 py-1.5 text-sm font-semibold transition ${
-                    on ? "border-ink bg-ink text-white" : "border-border text-ink hover:border-ink"
-                  }`}
-                >
-                  <span className="first-letter:uppercase">{heatTitle(state, h)}</span>
-                  <span className={on ? "text-white/70" : "text-muted"}>{n} open</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 px-1">
-          <h2 className="text-[1.375rem] font-semibold first-letter:uppercase">{heatTitle(state, heat)}</h2>
-          <span className="text-sm text-muted">
-            {onLine ? "nu aan de lijn · " : ""}
-            {missing} {missing === 1 ? "kaart" : "kaarten"} open · {setup.name} · {setup.targets.map((t) => t.points).join("·")}
+    <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pb-7 pt-4 sm:px-8 md:landscape:flex-row">
+      {/* The beurten with cards to type, oldest first; the one on the line is still shooting. */}
+      <aside className="flex flex-none flex-col gap-3 md:landscape:w-[clamp(15rem,22vw,19rem)] md:landscape:overflow-y-auto">
+        <span className="px-1 text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">Open kaarten</span>
+        <div className="flex gap-2 max-md:overflow-x-auto md:portrait:overflow-x-auto md:landscape:flex-col" role="tablist" aria-label="Beurten met open kaarten">
+          {open.map(({ heat: h, open: n }) => {
+            const on = h === heat;
+            const shooting = h === lineHeat;
+            return (
+              <button
+                key={heatKey(h)}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => (setPicked(heatKey(h)), setTyping({}))}
+                className={`flex flex-none cursor-pointer flex-col items-start gap-0.5 rounded-[1.125rem] border-2 px-4 py-3 text-left transition ${
+                  on ? "border-ink bg-surface" : "border-transparent bg-fill hover:border-border"
+                }`}
+              >
+                <span className="text-base font-semibold first-letter:uppercase">{heatTitle(state, h)}</span>
+                <span className="text-[0.8125rem] text-muted">
+                  {shooting ? "Nu op de lijn · " : ""}
+                  {n} van {h.phases.flat().length} nog niet bewaard
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="px-1 text-[0.8125rem] leading-relaxed text-muted max-md:hidden md:portrait:hidden">
+          Grijs = bewaard. Omlijnd = getypt, nog niet bewaard. Rood = kan niet met deze platen.
+          <br />
+          <br />
+          Een beurt verdwijnt hier zodra al zijn kaarten bewaard zijn. De lijn wacht nooit op de kaarten.
+        </p>
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-1 px-1">
+          <h2 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em] first-letter:uppercase sm:text-[2rem]">{heatTitle(state, heat)}</h2>
+          <span className="text-[0.9375rem] text-muted">
+            Neem de kaarten over zoals ze binnenkomen. Enter springt naar het volgende vak.{" "}
+            {scores.length <= 12 ? `Mogelijke scores: ${scores.join(", ")}.` : `Platen: ${setup.targets.map((t) => t.points).join("·")}.`}
           </span>
         </div>
         {finished && <FinishedBanner />}
-        <Panel className="min-h-0 overflow-auto px-2 py-1.5 sm:px-3 md:flex-1">
-          <div className={`${grid} border-b border-divider px-1 py-2 text-xs font-semibold text-faint`} style={{ "--series": series } as CSSProperties}>
+        <Panel className="overflow-hidden md:flex md:min-h-0 md:flex-col">
+          <div className={`${grid} border-b border-divider bg-background px-4 py-3 text-[0.8125rem] font-semibold text-muted sm:px-6`} style={{ "--series": series } as CSSProperties}>
             <span>KD</span>
-            <span>Naam</span>
+            <span className={name}>Schutter</span>
             {heat.phases.map((_, p) => (
-              <span key={p} className="text-center">
+              <span key={p} className={`text-center ${p === 0 ? first : ""}`}>
                 {series === 1 ? "Punten" : `Reeks ${p + 1}`}
               </span>
             ))}
-            <span className="text-right">Totaal</span>
+            <span className="text-right">Ronde</span>
           </div>
-          {heat.phases[0].map((spot, row) => (
-            <div key={spot.entryId} className={`${grid} border-b border-divider px-1 py-1 last:border-b-0`} style={{ "--series": series } as CSSProperties}>
-              <span className="text-sm font-semibold tabular-nums text-faint">{spot.lane}</span>
-              <span className="min-w-0">
-                <span className="block truncate text-[0.9375rem] font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
-                <span className="block truncate text-[0.9375rem] font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
-                <span className="block text-xs text-muted">plaats {placeOf(spot.entryId)}</span>
-              </span>
-              {heat.phases.map((phase, p) => {
-                const s = phase[row];
-                const key = keyOf(heat, s);
-                const draft = drafts[key];
-                const saved = passOf(state, s.entryId, heat.round, s.knockdown)?.score;
-                const value = draft ?? saved;
-                const bad = draft !== undefined && !allowed.has(draft) && editing !== key;
-                const unsaved = draft !== undefined && draft !== saved;
-                return (
-                  <input
-                    key={p}
-                    ref={(el) => {
-                      if (el) inputs.current.set(key, el);
-                      else inputs.current.delete(key);
-                    }}
-                    inputMode="numeric"
-                    enterKeyHint={row === heat.phases[0].length - 1 && p === series - 1 ? "done" : "next"}
-                    aria-label={`${entryName(state, s.entryId)}, ${series === 1 ? "punten" : `reeks ${p + 1}`}`}
-                    aria-invalid={bad}
-                    disabled={finished}
-                    value={typing[key] ?? (value === undefined ? "" : String(value))}
-                    onChange={(e) => type(key, e.target.value)}
-                    onFocus={(e) => (setEditing(key), e.target.select())}
-                    onBlur={() => {
-                      setEditing((k) => (k === key ? null : k));
-                      setTyping((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
-                    }}
-                    onKeyDown={(e) => onCellKey(e, row * series + p)}
-                    className={`h-11 w-full min-w-0 rounded-xl border-2 text-center text-xl font-semibold tabular-nums outline-none transition-colors focus:border-ink disabled:opacity-45 ${
-                      bad ? "border-error bg-error-light text-error" : unsaved ? "border-yellow bg-yellow-light" : saved !== undefined ? "border-transparent bg-fill" : "border-border bg-background"
-                    }`}
-                  />
-                );
-              })}
-              <span className="text-right text-lg font-semibold tabular-nums">{total(spot.entryId)}</span>
-            </div>
-          ))}
+          <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+            {heat.phases[0].map((spot, row) => {
+              const rowBad = heat.phases.some((phase) => invalid.includes(phase[row]));
+              return (
+                <div key={spot.entryId} className={`${grid} border-b border-divider px-4 py-2 last:border-b-0 sm:px-6`} style={{ "--series": series } as CSSProperties}>
+                  <span className="text-base font-semibold tabular-nums text-muted">{spot.lane}</span>
+                  <span className={`min-w-0 ${name}`}>
+                    <span className="block truncate text-lg font-semibold max-sm:hidden">{entryName(state, spot.entryId)}</span>
+                    <span className="block truncate text-base font-semibold sm:hidden">{entryShortName(state, spot.entryId)}</span>
+                    <span className="block text-xs text-muted">plaats {placeOf(spot.entryId)} · totaal {total(spot.entryId)}</span>
+                  </span>
+                  {heat.phases.map((phase, p) => {
+                    const s = phase[row];
+                    const key = keyOf(heat, s);
+                    const draft = drafts[key];
+                    const saved = passOf(state, s.entryId, heat.round, s.knockdown)?.score;
+                    const value = draft ?? saved;
+                    const bad = draft !== undefined && !allowed.has(draft) && editing !== key;
+                    const unsaved = draft !== undefined && draft !== saved;
+                    return (
+                      <input
+                        key={p}
+                        ref={(el) => {
+                          if (el) inputs.current.set(key, el);
+                          else inputs.current.delete(key);
+                        }}
+                        inputMode="numeric"
+                        enterKeyHint={row === heat.phases[0].length - 1 && p === series - 1 ? "done" : "next"}
+                        aria-label={`${entryName(state, s.entryId)}, ${series === 1 ? "punten" : `reeks ${p + 1}`}`}
+                        aria-invalid={bad}
+                        disabled={finished}
+                        value={typing[key] ?? (value === undefined ? "" : String(value))}
+                        onChange={(e) => type(key, e.target.value)}
+                        onFocus={(e) => (setEditing(key), e.target.select())}
+                        onBlur={() => {
+                          setEditing((k) => (k === key ? null : k));
+                          setTyping((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== key)));
+                        }}
+                        onKeyDown={(e) => onCellKey(e, row * series + p)}
+                        className={`h-12 w-full min-w-0 rounded-xl border-2 text-center text-[1.375rem] font-semibold tabular-nums outline-none transition-colors focus:border-ink focus:bg-yellow-light focus:ring-4 focus:ring-yellow disabled:opacity-45 sm:h-14 sm:text-[1.625rem] ${p === 0 ? first : ""} ${
+                          bad
+                            ? "border-error bg-error-light text-error"
+                            : unsaved
+                              ? "border-ink bg-surface"
+                              : saved !== undefined
+                                ? "border-transparent bg-fill text-muted"
+                                : "border-border bg-background"
+                        }`}
+                      />
+                    );
+                  })}
+                  <span className="text-right text-[1.375rem] font-bold tabular-nums">{rowBad ? "–" : lineScore(spot.entryId)}</span>
+                </div>
+              );
+            })}
+          </div>
         </Panel>
-      </div>
-      {/* Phone: `contents`, so the save block can stick to the bottom over the whole view. */}
-      <aside className="flex min-h-0 flex-none flex-col gap-4 max-md:contents md:portrait:flex-row md:portrait:items-end md:landscape:w-[clamp(14.375rem,22vw,18.75rem)] md:landscape:pt-11">
-        <div className="flex flex-none flex-col gap-2.5 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mb-4 max-md:bg-background max-md:pb-4 max-md:pt-2 md:portrait:ml-auto md:portrait:w-[clamp(14.375rem,30vw,18.75rem)]">
+        {/* One bar: what's wrong, undo, and the save. Phone: stuck to the bottom of the screen. */}
+        <div className="flex flex-none flex-wrap items-center gap-x-6 gap-y-3 rounded-[1.5rem] border border-border bg-surface px-5 py-4 max-md:sticky max-md:bottom-3 max-md:z-10 sm:px-6">
+          <div className="min-w-[min(100%,14rem)] flex-1">
+            {badText ? (
+              <span role="alert" className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-error">
+                <span aria-hidden className="size-2.5 flex-none rounded-full bg-alert" />
+                {badText}
+              </span>
+            ) : (
+              <span className="text-[0.8125rem] text-muted touch:hidden">Enter volgende vakje · ↑↓ andere schutter · Enter op het laatste vakje slaat op · ⌘/Ctrl Z ongedaan</span>
+            )}
+          </div>
           {undoButton}
-          {invalid.length > 0 && (
-            <div role="alert" className="rounded-[1.125rem] border-[0.09375rem] border-error bg-error-light px-[1.125rem] py-3 text-[0.8125rem] font-semibold text-error">
-              {[...new Set(invalid.map((s) => drafts[keyOf(heat, s)]))].join(", ")} kan niet op deze platen ({setup.targets.map((t) => t.points).join("·")}).
-            </div>
-          )}
           <button
             type="button"
             onClick={() => save()}
             disabled={finished || invalid.length > 0 || pending.length === 0}
-            className="flex cursor-pointer items-center justify-between gap-3 rounded-[1.125rem] bg-yellow px-[1.375rem] py-5 text-left text-lg font-bold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex cursor-pointer items-center gap-3 rounded-full bg-yellow px-7 py-4 text-lg font-bold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span>{saveLabel}</span>
-            <Kbd className="touch:hidden">Enter</Kbd>
+            <span aria-hidden className="text-xl leading-none touch:hidden">
+              ↵
+            </span>
           </button>
-          <div className="text-center text-xs text-faint touch:hidden">Enter volgende vakje · ↑↓ andere schutter · Enter op het laatste vakje slaat op · ⌘/Ctrl Z ongedaan</div>
         </div>
-      </aside>
+      </div>
     </div>
   );
 }

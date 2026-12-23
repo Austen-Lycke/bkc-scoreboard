@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cardsDay,
   competitionProgress,
@@ -10,7 +10,6 @@ import {
   onTheLine,
   openHeats,
   pendingShootoffs,
-  roundTitle,
   type CompetitionState,
   type CompetitionStatus,
 } from "@/lib/competition";
@@ -22,11 +21,10 @@ import { openTvWindow } from "@/lib/offline/tv-window";
 import { useQueryParam } from "@/lib/offline/url";
 import { CompetitionContext, NavContext, useComp, useNav, type Tab } from "./context";
 import { BREAK_MINUTES, setPhase } from "./phase";
-import { HeatProgress } from "@/components/heat-progress";
 import { useTvSoundOff } from "@/components/sound";
 import { ScrollRow } from "@/components/scroll-row";
 import { Pill } from "@/components/ui";
-import { formatClock, useNow } from "@/components/use-now";
+import { formatClock, useClubClock, useNow } from "@/components/use-now";
 import { CheckInView } from "./views/check-in";
 import { CardsView } from "./views/cards";
 import { CloseView } from "./views/close";
@@ -71,17 +69,17 @@ export function OperatorApp() {
 }
 
 /**
- * The tabs of the day. Volgorde lives under Inschrijving, Voorbereiden behind the ⚙ in the header, and
- * Afkamping only shows once there's a tie (or one was shot), so the bar holds what the day needs.
+ * The tabs of the day: the line (Scoren on a plates day), the cards (a cards day), the standings and
+ * the registration (with the order under it). Afkamping only shows once there's a tie (or one was
+ * shot). Voorbereiden, the phase and Afronden are rare: they sit behind Menu.
  */
 const TABS: { id: Tab; label: string; also?: Tab[] }[] = [
-  { id: "checkin", label: "Inschrijving", also: ["order"] },
   { id: "scoring", label: "Scoren" },
   // A cards day (WSA): the scores are typed here, while the line may already be on the next beurt.
   { id: "cards", label: "Kaarten" },
   { id: "standings", label: "Stand" },
+  { id: "checkin", label: "Inschrijving", also: ["order"] },
   { id: "shootoff", label: "Afkamping" },
-  { id: "close", label: "Afronden" },
 ];
 
 function Shell() {
@@ -92,7 +90,6 @@ function Shell() {
   const schedule = useMemo(() => competitionSchedule(state), [state]);
   const progress = useMemo(() => competitionProgress(state, schedule), [state, schedule]);
   const pending = pendingShootoffs(state).reduce((n, r) => n + r.groups.length, 0);
-  const active = [...state.entries.values()].filter((e) => !e.withdrawn).length;
   const [tab, setTab] = useState<Tab>(() =>
     state.status === "prepared" ? "checkin" : state.status === "finished" ? "close" : "scoring",
   );
@@ -102,11 +99,10 @@ function Shell() {
   const tabs = TABS.filter((t) => (t.id !== "shootoff" || shootoffTab) && (t.id !== "cards" || cards));
   const lineIndex = onTheLine(state, schedule, progress, live).heatIndex;
   // Beurten that left the line with cards still to type (the one on the line doesn't count yet).
-  const cardsOpen = cards ? openHeats(state, schedule, progress, lineIndex).filter((h) => h.heat !== schedule[lineIndex ?? -1]).length : 0;
+  const cardsOpen = cards ? openHeats(state, schedule, progress, lineIndex).filter((h) => h.heat !== schedule[lineIndex ?? -1]).reduce((n, h) => n + h.open, 0) : 0;
   const [activeKd, setActiveKd] = useState(1);
   // Afronden's "beëindigen?" question; it closes again when the operator leaves that tab.
   const [askingFinish, setAskingFinish] = useState(false);
-  const showTimer = state.status === "break" || state.status === "warmup" || !!live?.pauseEndsAt;
   const nav = useMemo(
     () => ({
       goTo: (t: Tab, kd?: number) => {
@@ -122,7 +118,8 @@ function Shell() {
     [setActiveKd, setAskingFinish],
   );
 
-  const badges: Partial<Record<Tab, number>> = { checkin: active, cards: cardsOpen, shootoff: pending };
+  const badges: Partial<Record<Tab, number>> = { cards: cardsOpen, shootoff: pending };
+  const labelOf = (t: Tab, label: string) => (t === "scoring" && cards ? "Lijn" : label);
 
   return (
     <NavContext.Provider value={nav}>
@@ -131,69 +128,42 @@ function Shell() {
         button stays in view. On a phone the page simply scrolls.
       */}
       <div className="touch-targets flex min-h-dvh flex-col bg-background md:h-dvh md:min-h-[40rem]">
-        <header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2.5 px-4 pb-3 pt-4 sm:gap-x-6 sm:px-8 sm:pt-[1.125rem]">
-          <Link
-            href="/operator"
-            title="Terug naar de lijst met wedstrijden. De wedstrijd loopt gewoon door."
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-[0.09375rem] border-border px-[0.875rem] py-1.5 text-[0.8125rem] font-semibold hover:border-ink"
+        <header className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 pb-2.5 pt-3 sm:gap-x-6 sm:px-8 md:py-3">
+          <div className="min-w-0 flex-1 md:max-w-[17rem] md:flex-none">
+            <div className="whitespace-nowrap text-[0.6875rem] font-bold tracking-[0.14em] text-muted">
+              BKC{cards ? " · WSA" : ""}
+            </div>
+            <div className="truncate text-[0.9375rem] font-semibold">
+              {state.snapshot.competition.name}
+              {demo && " · demo"}
+            </div>
+          </div>
+          {/* Phone: the tabs get a line of their own under the header and scroll sideways. */}
+          <ScrollRow
+            as="nav"
+            aria-label="Onderdelen"
+            active={tab}
+            className={`order-last flex basis-full gap-1 ${BLEED} md:order-none md:mx-auto md:w-auto md:basis-auto md:justify-center md:px-0`}
           >
-            <span aria-hidden>←</span> Wedstrijdleiding
-          </Link>
-          <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-muted md:max-w-[16rem] md:flex-none">
-            {state.snapshot.competition.name}
-            {demo && " · demo"}
-          </span>
-          {/* Phone: on a line of its own under the header, full width. */}
-          <HeatProgress
-            variant="operator"
-            rounds={schedule.map((h) => h.round)}
-            current={lineIndex}
-            endLabel={schedule.length ? roundTitle(state, schedule.at(-1)!.round) : undefined}
-            className="order-last basis-full md:order-none md:mx-auto md:max-w-[35rem] md:flex-1 md:basis-auto"
-          />
-          <SyncBadge sync={sync} unsynced={unsynced} demo={demo} onSync={() => syncNow(id)} />
-          <button
-            type="button"
-            onClick={() => openTvWindow(id)}
-            title="TV-scherm openen"
-            className="cursor-pointer rounded-full border-[0.09375rem] border-ink px-[0.875rem] py-1.5 text-[0.8125rem] font-semibold hover:bg-hover"
-          >
-            TV
-          </button>
-          <button
-            type="button"
-            onClick={() => nav.goTo("prepare")}
-            aria-label="Voorbereiden"
-            aria-current={tab === "prepare" ? "page" : undefined}
-            title="Voorbereiden: dit toestel, zonder internet, halve finale en finale"
-            className={`grid cursor-pointer place-items-center rounded-full border-[0.09375rem] p-1.5 ${
-              tab === "prepare" ? "border-ink bg-ink text-white" : "border-border text-muted hover:border-ink hover:text-ink"
-            }`}
-          >
-            <GearIcon />
-          </button>
-        </header>
-        <nav className="flex flex-none flex-wrap items-center gap-x-1 gap-y-2 px-4 pb-2.5 sm:px-8" aria-label="Onderdelen">
-          {/* Phone: the tabs scroll sideways on one line. From a tablet up they wrap. */}
-          <ScrollRow active={tab} className={`flex gap-1 ${BLEED} md:contents`}>
             {tabs.map((t) => {
               const on = t.id === tab || !!t.also?.includes(tab);
               const badge = badges[t.id];
+              const alarm = t.id === "shootoff" && pending > 0;
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => nav.goTo(t.id)}
                   aria-current={on ? "page" : undefined}
-                  className={`flex flex-none cursor-pointer items-center gap-[0.4375rem] whitespace-nowrap rounded-full px-3 py-[0.4375rem] sm:px-[0.875rem] text-sm font-semibold transition ${
-                    on ? "bg-ink text-white" : "text-muted hover:text-ink"
+                  className={`flex flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-[0.9375rem] font-semibold transition sm:px-[1.125rem] ${
+                    on ? "bg-ink text-white" : alarm ? "bg-error-light text-error hover:brightness-95" : "text-muted hover:bg-hover hover:text-ink"
                   }`}
                 >
-                  {t.label}
+                  {labelOf(t.id, t.label)}
                   {!!badge && (
                     <span
-                      className={`box-border grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full px-[0.3125rem] text-[0.6875rem] ${
-                        t.id === "shootoff" ? "bg-alert text-white" : on ? "bg-white/20 text-white" : "bg-[#e9e9e4] text-ink"
+                      className={`box-border grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[0.75rem] font-bold ${
+                        t.id === "shootoff" ? "bg-alert text-white" : on ? "bg-white/20 text-white" : "bg-yellow text-ink"
                       }`}
                     >
                       {badge}
@@ -203,11 +173,20 @@ function Shell() {
               );
             })}
           </ScrollRow>
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-            {showTimer && <PauseTimer />}
-            <StatusControl />
+          <div className="flex flex-none items-center gap-2 sm:gap-3">
+            <SyncBadge sync={sync} unsynced={unsynced} demo={demo} onSync={() => syncNow(id)} />
+            <button
+              type="button"
+              onClick={() => openTvWindow(id)}
+              title="Het TV-scherm openen in een nieuw venster"
+              className="cursor-pointer whitespace-nowrap rounded-full border-[0.09375rem] border-border px-4 py-2 text-sm font-semibold hover:border-ink"
+            >
+              TV<span className="max-sm:hidden">-scherm</span>
+            </button>
+            <Menu current={tab} />
           </div>
-        </nav>
+        </header>
+        <DayTimeline />
         <Notices sync={sync} />
         <main className="flex min-h-0 flex-1 flex-col">
           {tab === "prepare" && <PrepareView />}
@@ -364,59 +343,155 @@ function statusesOf(state: CompetitionState) {
   return STATUSES.filter((s) => (s.id === "semifinal" ? !!ko?.semifinal : s.id === "final" ? !!ko?.final : true));
 }
 
-/**
- * The phase of the day: it drives what the TV shows. It moves by itself (scoring a round, starting a
- * series timer, an afkamping, "Pauze starten" when a round is done), so this is a dropdown for the
- * rare manual change, plus the one step nothing else starts: the warmup. "Einde" locks scoring, so it
- * asks first, on Afronden, where the open passages and ties are listed.
- */
-function StatusControl() {
-  const { id, state } = useComp();
-  const { askToFinish } = useNav();
+/** The steps of the day as the timeline shows them: Afkamping and Einde are no steps of their own. */
+const STEP_LABEL: Partial<Record<CompetitionStatus, string>> = { prepared: "Inschrijven" };
 
-  async function setStatus(status: CompetitionStatus) {
-    if (status === state.status) return;
-    if (status === "finished") return askToFinish();
-    await setPhase(id, state, status);
-  }
+/**
+ * Where the day is, read-only: ✓ done, ● now, the rest to come. It moves by itself with the scoring
+ * (changing it by hand is under Menu). On the right the break or warmup timer, else the time.
+ */
+function DayTimeline() {
+  const { state, live } = useComp();
+  const steps = statusesOf(state).filter((s) => s.id !== "shootoff" && s.id !== "finished");
+  const finished = state.status === "finished";
+  const shootoff = state.status === "shootoff";
+  // During an afkamping (or after the end) the day stands where it was.
+  const at = finished ? steps.length : steps.findIndex((s) => s.id === (shootoff ? (state.previousStatus ?? "round2") : state.status));
+  const showTimer = state.status === "break" || state.status === "warmup" || !!live?.pauseEndsAt;
+  const clock = useClubClock();
 
   return (
-    <div className="flex flex-none items-center gap-2">
-      {state.status === "prepared" && (
-        <button
-          type="button"
-          onClick={() => setStatus("warmup")}
-          className="cursor-pointer whitespace-nowrap rounded-full bg-ink px-3.5 py-[0.4375rem] text-xs font-semibold text-white hover:bg-black"
-        >
-          ▶ Opwarming starten
-        </button>
-      )}
-      <label className="flex items-center gap-2 text-xs text-faint">
-        Fase
-        <select
-          aria-label="Fase"
-          value={state.status}
-          onChange={(e) => void setStatus(e.target.value as CompetitionStatus)}
-          title="Gaat vanzelf mee met het scoren. Alleen aanpassen als het niet klopt."
-          className="cursor-pointer rounded-full border-[0.09375rem] border-border bg-yellow py-[0.3125rem] pl-3 pr-2 text-xs font-semibold text-ink outline-none hover:border-ink focus-visible:border-ink"
-        >
-          {statusesOf(state).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="flex flex-none items-center gap-3 px-4 pb-1 pt-3 sm:px-8">
+      <ScrollRow active={state.status} aria-label="Verloop van de dag" className={`flex min-w-0 flex-1 items-center gap-1 text-sm ${BLEED} md:mx-0 md:w-auto md:px-0`}>
+        <span className="mr-2 flex-none text-[0.6875rem] font-bold tracking-[0.14em] text-muted">DAG</span>
+        {steps.map((s, i) => {
+          const done = i < at;
+          const now = i === at && !shootoff;
+          return (
+            <span
+              key={s.id}
+              aria-current={now ? "step" : undefined}
+              className={`flex flex-none items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 ${
+                now ? "bg-yellow font-semibold text-ink" : done ? "text-muted" : "text-faint"
+              }`}
+            >
+              {now ? <span aria-hidden className="size-2 rounded-full bg-ink" /> : done ? <Check /> : null}
+              {STEP_LABEL[s.id] ?? s.label}
+            </span>
+          );
+        })}
+        {shootoff && (
+          <span aria-current="step" className="flex flex-none items-center gap-1.5 rounded-full bg-error-light px-3 py-1 font-semibold text-error">
+            <span aria-hidden className="size-2 rounded-full bg-error" />
+            Afkamping
+          </span>
+        )}
+        {finished && (
+          <span className="flex flex-none items-center gap-1.5 rounded-full bg-ink px-3 py-1 font-semibold text-white">
+            <Check /> Einde
+          </span>
+        )}
+      </ScrollRow>
+      {showTimer ? <PauseTimer /> : <span className="flex-none text-sm tabular-nums text-muted max-sm:hidden">{clock}</span>}
     </div>
   );
 }
 
-function GearIcon() {
+function Check() {
   return (
-    <svg aria-hidden viewBox="0 0 24 24" className="size-[1.125rem]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    <svg aria-hidden viewBox="0 0 16 16" className="size-3.5 flex-none text-good" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 8.5 6.5 12 13 4.5" />
     </svg>
+  );
+}
+
+/**
+ * The rare things, out of the way: changing the phase by hand (it moves by itself with the scoring),
+ * Voorbereiden, Afronden (ending always goes through its question), and back to the list. Kept in the
+ * page while closed, so the phase stays readable for screen readers and tests.
+ */
+function Menu({ current }: { current: Tab }) {
+  const { id, state } = useComp();
+  const { goTo, askToFinish } = useNav();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  async function setStatus(status: CompetitionStatus) {
+    setOpen(false);
+    if (status === state.status) return;
+    if (status === "finished") return askToFinish();
+    await setPhase(id, state, status);
+  }
+  const go = (t: Tab) => (setOpen(false), goTo(t));
+  const item = "flex w-full cursor-pointer flex-col items-start rounded-xl px-3 py-2.5 text-left hover:bg-hover";
+  const on = current === "prepare" || current === "close";
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        className={`flex cursor-pointer items-center gap-2 rounded-full border-[0.09375rem] px-4 py-2 text-sm font-semibold ${
+          on ? "border-ink bg-ink text-white" : "border-border hover:border-ink"
+        }`}
+      >
+        <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+        </svg>
+        Menu
+      </button>
+      <div
+        hidden={!open}
+        className="absolute right-0 top-[calc(100%+0.5rem)] z-40 w-[min(20rem,calc(100vw-2rem))] rounded-[1.25rem] border border-border bg-surface p-2 shadow-[0_0.75rem_2.5rem_rgba(20,20,20,0.14)]"
+      >
+        <label className="flex flex-col gap-1.5 rounded-xl px-3 py-2.5">
+          <span className="text-sm font-semibold">Fase wijzigen</span>
+          <select
+            aria-label="Fase"
+            value={state.status}
+            onChange={(e) => void setStatus(e.target.value as CompetitionStatus)}
+            className="cursor-pointer rounded-xl border-[0.09375rem] border-border bg-background px-3 py-2 text-sm font-semibold outline-none hover:border-ink focus-visible:border-ink"
+          >
+            {statusesOf(state).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted">Gaat vanzelf mee met het scoren. Alleen aanpassen als het niet klopt.</span>
+        </label>
+        <div className="my-1 border-t border-divider" />
+        <button type="button" onClick={() => go("prepare")} aria-current={current === "prepare" ? "page" : undefined} className={item}>
+          <span className="text-sm font-semibold">Voorbereiden</span>
+          <span className="text-xs text-muted">Dit toestel, zonder internet, halve finale en finale</span>
+        </button>
+        <button type="button" onClick={() => go("close")} aria-current={current === "close" ? "page" : undefined} className={item}>
+          <span className="text-sm font-semibold">Afronden</span>
+          <span className="text-xs text-muted">Wedstrijd beëindigen en de uitslag</span>
+        </button>
+        <div className="my-1 border-t border-divider" />
+        <Link href="/operator" className={item} title="De wedstrijd loopt gewoon door.">
+          <span className="text-sm font-semibold">← Wedstrijdleiding</span>
+          <span className="text-xs text-muted">Terug naar de lijst. De wedstrijd loopt gewoon door.</span>
+        </Link>
+      </div>
+    </div>
   );
 }
 
@@ -447,7 +522,8 @@ function SyncBadge({ sync, unsynced, demo, onSync }: { sync: SyncStatus; unsynce
   const content = (
     <>
       <span className="size-[0.4375rem] flex-none rounded-full" style={{ background: dot }} />
-      <span className="truncate">
+      {/* Phone: only the dot, so the competition's name keeps its room. */}
+      <span className="truncate max-sm:sr-only">
         {demo ? "Demo · niet gedeeld" : label[sync.state]}
         {!demo && unsynced > 0 && <span className="text-faint"> · {unsynced} nog te delen</span>}
       </span>

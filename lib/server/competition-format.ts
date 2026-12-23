@@ -23,8 +23,9 @@ export function readWsaForm(form: FormData) {
 }
 
 /**
- * A WSA day with the club's current setups (so edited points apply): round 1 on variant 1, round 2
- * and the knockout on variant 2, unless other setups were picked. Every rank gets the round-1 setup.
+ * A WSA day by the WSA rulebook with the club's current setups (so edited points apply): round 1 on
+ * variant 1, round 2 and the knockout on variant 2, unless other setups were picked. Every rank gets
+ * the setup of round 1.
  */
 export async function wsaCompetitionFormat(input: z.infer<typeof wsaInput>): Promise<{ format: CompetitionFormat; setupByRank: Record<string, Setup> }> {
   const db = getDb();

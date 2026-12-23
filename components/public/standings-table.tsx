@@ -12,9 +12,9 @@ export function StandingsTable({ rank, passLabels, highlight }: { rank: PublicRa
           <tr className="border-b border-border">
             <th className="w-12 px-3 py-2.5 sm:px-4">Pl.</th>
             <th className="px-3 py-2.5 sm:px-4">Naam</th>
-            {passLabels.map((l) => (
-              <th key={l} className="hidden px-2 py-2.5 text-center sm:table-cell">
-                {l}
+            {rank.columns.map((i) => (
+              <th key={i} className="hidden px-2 py-2.5 text-center sm:table-cell">
+                {passLabels[i]}
               </th>
             ))}
             <th className="px-3 py-2.5 text-right sm:px-4">Totaal</th>
@@ -34,11 +34,11 @@ export function StandingsTable({ rank, passLabels, highlight }: { rank: PublicRa
                     {row.name}
                   </Link>
                   {tie && <span className="ml-2 text-xs text-muted">{tie}</span>}
-                  <span className="mt-0.5 block text-xs tabular-nums text-muted sm:hidden">{row.passes.map((p) => p ?? "·").join("  ")}</span>
+                  <span className="mt-0.5 block text-xs tabular-nums text-muted sm:hidden">{rank.columns.map((i) => row.passes[i] ?? "·").join("  ")}</span>
                 </td>
-                {row.passes.map((p, i) => (
-                  <td key={i} className={`hidden px-2 py-2.5 text-center tabular-nums sm:table-cell ${p !== null && p === rank.maxPasses[i] ? "font-bold underline decoration-yellow decoration-[0.1875rem] underline-offset-4" : ""}`}>
-                    {p ?? <span className="text-muted">·</span>}
+                {rank.columns.map((i) => (
+                  <td key={i} className={`hidden px-2 py-2.5 text-center tabular-nums sm:table-cell ${row.passes[i] !== null && row.passes[i] === rank.maxPasses[i] ? "font-bold underline decoration-yellow decoration-[0.1875rem] underline-offset-4" : ""}`}>
+                    {row.passes[i] ?? <span className="text-muted">·</span>}
                   </td>
                 ))}
                 <td className="px-3 py-2.5 text-right text-base font-semibold tabular-nums sm:px-4">{row.total}</td>

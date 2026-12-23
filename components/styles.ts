@@ -3,8 +3,8 @@
  * Kept out of components/ui.tsx: values exported from a "use client" module can't be read on the server.
  */
 
-export type PillTone = "ink" | "yellow" | "outline" | "quiet" | "surface" | "outline-ink" | "ghost" | "danger" | "danger-outline";
-export type PillSize = "xs" | "sm" | "md" | "lg";
+export type PillTone = "ink" | "yellow" | "outline" | "quiet" | "surface" | "outline-ink" | "ghost" | "danger" | "danger-outline" | "on-ink";
+export type PillSize = "xs" | "sm" | "md" | "lg" | "xl";
 
 const PILL_TONES: Record<PillTone, string> = {
   ink: "bg-ink text-white hover:bg-black",
@@ -16,6 +16,8 @@ const PILL_TONES: Record<PillTone, string> = {
   ghost: "text-muted hover:text-ink",
   danger: "bg-error text-white hover:brightness-110",
   "danger-outline": "border-[0.09375rem] border-border text-error hover:border-error",
+  /** On an ink card: a white outline. */
+  "on-ink": "border-[0.09375rem] border-white/35 text-white hover:border-white",
 };
 
 const PILL_SIZES: Record<PillSize, string> = {
@@ -23,6 +25,8 @@ const PILL_SIZES: Record<PillSize, string> = {
   sm: "px-[0.8125rem] py-[0.4375rem] text-[0.8125rem]",
   md: "px-4 py-2 text-sm",
   lg: "px-[1.125rem] py-2.5 text-sm",
+  /** The one big action of a screen ("Start reeks 1", "Opslaan"). */
+  xl: "px-7 py-4 text-lg",
 };
 
 /** The design's rounded button. Disabled pills fade instead of greying out. */

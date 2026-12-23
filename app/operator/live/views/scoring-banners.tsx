@@ -6,6 +6,7 @@ import type { Heat } from "@/lib/scoring";
 import { useComp, useNav } from "../context";
 import { BREAK_MINUTES, setPhase } from "../phase";
 import { Panel, Pill } from "@/components/ui";
+import { textLinkClass } from "@/components/styles";
 
 /** The next heats in line. A heat of more than two (WSA) lists its names under the count. */
 export function NextUp({ next }: { next: Heat[] }) {
@@ -46,22 +47,24 @@ export function AllShot() {
   const { goTo } = useNav();
   const cut = pendingShootoffs(state).find((p) => p.stage);
   return (
-    <Panel className="flex flex-col items-start gap-3 px-7 py-6">
-      <span className="text-[1.375rem] font-semibold">{cut ? "Eerst afkampen" : "Alle beurten zijn geschoten"}</span>
-      <span className="text-[0.9375rem] text-muted">
-        {cut
+    <StepCard
+      title={cut ? "Eerst afkampen" : "Alle beurten zijn geschoten"}
+      sub={
+        cut
           ? `Gelijke stand op de grens bij ${groupName(state, cut.groupCode)}: de afkamping beslist wie verder mag.`
-          : "Kijk de stand na en los eventuele gelijke standen op via Afkamping."}
-      </span>
-      <div className="flex flex-wrap gap-2">
-        <Pill tone={cut ? "outline" : "ink"} onClick={() => goTo("standings")}>
-          Naar de stand
-        </Pill>
-        <Pill tone={cut ? "ink" : "outline"} onClick={() => goTo("shootoff")}>
-          Naar afkamping
-        </Pill>
-      </div>
-    </Panel>
+          : "Kijk de stand na en los eventuele gelijke standen op via Afkamping."
+      }
+      actions={
+        <>
+          <Pill tone="yellow" size="xl" onClick={() => goTo(cut ? "shootoff" : "standings")}>
+            {cut ? "Naar afkamping →" : "Naar de stand →"}
+          </Pill>
+          <button type="button" onClick={() => goTo(cut ? "standings" : "shootoff")} className={textLinkClass}>
+            {cut ? "Naar de stand" : "Naar afkamping"}
+          </button>
+        </>
+      }
+    />
   );
 }
 
@@ -71,18 +74,20 @@ export function PhaseDone({ round }: { round: number }) {
   const next = statusForRound(state, round);
   const done = state.status === "round1" ? "Ronde 1" : state.status === "round2" ? "Ronde 2" : "De halve finale";
   return (
-    <Panel data-keep-enter className="flex flex-col items-start gap-3 px-7 py-6">
-      <span className="text-[1.375rem] font-semibold">{done} is klaar</span>
-      <span className="text-[0.9375rem] text-muted">
-        Start de pauze (de TV toont de tussenstand en telt {BREAK_MINUTES} minuten af), of ga meteen door met {roundName(state, round)}.
-      </span>
-      <div className="flex flex-wrap gap-2">
-        <Pill tone="ink" onClick={() => setPhase(id, state, "break")}>
-          Pauze starten
-        </Pill>
-        <Pill onClick={() => setPhase(id, state, next)}>Meteen door met {roundName(state, round)}</Pill>
-      </div>
-    </Panel>
+    <StepCard
+      title={`${done} is klaar`}
+      sub={`Start de pauze: de TV toont de tussenstand en telt ${BREAK_MINUTES} minuten af. Of ga meteen door met ${roundName(state, round)}.`}
+      actions={
+        <>
+          <Pill tone="yellow" size="xl" onClick={() => setPhase(id, state, "break")}>
+            Pauze starten
+          </Pill>
+          <button type="button" onClick={() => setPhase(id, state, next)} className={textLinkClass}>
+            Meteen door met {roundName(state, round)}
+          </button>
+        </>
+      }
+    />
   );
 }
 
@@ -99,5 +104,29 @@ export function FinishedBanner() {
         Heropenen
       </button>
     </div>
+  );
+}
+
+/** The card with what to do now: one question, one yellow button. */
+export function StepCard({
+  kicker = "Volgende stap",
+  title,
+  sub,
+  actions,
+}: {
+  kicker?: string;
+  title: React.ReactNode;
+  sub?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <section data-keep-enter className="flex flex-wrap items-center gap-x-8 gap-y-5 rounded-[1.5rem] border border-border bg-surface px-6 py-6 sm:px-8 sm:py-7">
+      <div className="flex min-w-[min(100%,16rem)] flex-1 flex-col gap-1.5">
+        <span className="text-[0.8125rem] font-bold uppercase tracking-[0.12em] text-muted">{kicker}</span>
+        <span className="text-[1.5rem] font-semibold leading-snug tracking-[-0.01em] sm:text-[1.75rem]">{title}</span>
+        {sub && <span className="text-[0.9375rem] text-muted">{sub}</span>}
+      </div>
+      {actions && <div className="flex flex-col items-center gap-3">{actions}</div>}
+    </section>
   );
 }

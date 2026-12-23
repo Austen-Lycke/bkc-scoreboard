@@ -1,10 +1,13 @@
 import {
   advanceCount,
+  advanceCountWsa,
   buildSchedule,
   cutAt,
+  cutWithTies,
   dropCount,
   fullName,
   groupHeats,
+  nextFinalStep,
   passKey,
   publicDisplayName,
   rankByTotal,
@@ -12,13 +15,14 @@ import {
   reverseRankingOrder,
   scheduleProgress,
   sortRanks,
+  WSA_FINAL_STEPS,
   type GroupDef,
   type Heat,
   type RankDef,
   type RankStandings,
   type ScheduleProgress,
 } from "@/lib/scoring";
-import { groupOfRank, groupsOf, knockoutRounds, setupFor, type CompetitionState, type Entry } from "./state";
+import { groupOfRank, groupsOf, knockoutOf, knockoutRounds, seriesIn, setupFor, type CompetitionState, type Entry } from "./state";
 
 /** Read-only views on the competition state, shared by the operator screen and the TV. */
 
@@ -100,8 +104,7 @@ const planCache = new WeakMap<CompetitionState, Map<string, KnockoutPlan>>();
 
 /**
  * Who shoots the semi-final and every final step of a group. Each stage appears once the one before is
- * fully shot: the best half (rounded down, at least the podium) goes on, then every final series the
- * last ones drop out until the podium is left. Frames go by running total, the leader on KD 1.
+ * fully shot; see `KnockoutFormat` for who goes on. Frames go by running total, the leader on KD 1.
  */
 export function knockoutPlan(state: CompetitionState, groupCode: string): KnockoutPlan {
   const cached = planCache.get(state)?.get(groupCode);
@@ -113,7 +116,7 @@ export function knockoutPlan(state: CompetitionState, groupCode: string): Knocko
 }
 
 function buildKnockoutPlan(state: CompetitionState, groupCode: string): KnockoutPlan {
-  const ko = state.format.knockout;
+  const ko = knockoutOf(state, groupCode);
   const { rounds } = state.snapshot.competition;
   const active = entriesOfGroup(state, groupCode).map((e) => e.entryId);
   const bands = new Map(active.map((id) => [id, 0]));
@@ -127,30 +130,38 @@ function buildKnockoutPlan(state: CompetitionState, groupCode: string): Knockout
   const ranked = (ids: string[], round: number) => rankByTotal(ids, totalUpTo(round), settled(round));
 
   const qualified = active.length > 0 && active.every((id) => {
-    for (let r = 1; r <= rounds; r++) if (shotIn(id, r) < state.format.seriesPerRound) return false;
+    for (let r = 1; r <= rounds; r++) if (shotIn(id, r) < seriesIn(state, r, groupCode)) return false;
     return true;
   });
-  if (!ko || (!ko.semifinal && !ko.final)) return { ...plan, done: qualified };
+  if (!ko) return { ...plan, done: qualified };
   if (!qualified) return plan;
 
   const { semi, finalStart } = knockoutRounds(state);
   const heats = (round: number, ids: string[], series: number) =>
     groupHeats({ round, groupCode, order: ids, lanes: state.format.lanes, series, rotate: false });
+  const wsa = ko.rules === "wsa";
   let field = active;
   let lastRound = rounds;
 
-  /** The best half of `field` after `lastRound`, or null when a tie on the line blocks the cut. */
-  const goOn = (): string[] | null => {
-    const cut = cutAt(ranked(field, lastRound), advanceCount(field.length, ko.podium));
+  /** The best `keep` of `field` after `round`, or null when a tie on the line blocks the cut. */
+  const best = (keep: number, round: number): string[] | null => {
+    const cut = cutAt(ranked(field, round), keep);
     if ("tie" in cut) {
-      plan.blocked = { stage: `cut:${lastRound}`, group: cut.tie };
+      plan.blocked = { stage: `cut:${round}`, group: cut.tie };
       return null;
     }
     return cut.through;
   };
+  /** The best half after `lastRound`. WSA: whoever is level with the last one goes on too, so it never blocks. */
+  const bestHalf = () =>
+    wsa
+      ? cutWithTies(rankByTotal(field, totalUpTo(lastRound), []), advanceCountWsa(field.length, ko.podium))
+      : best(advanceCount(field.length, ko.podium), lastRound);
+  /** How many shoot the final series after this one, or null when it was the last. */
+  const nextSeries = (n: number) => (wsa ? nextFinalStep(n) : n <= ko.podium ? null : n - dropCount(n, ko.dropPerStep, ko.podium));
 
   if (semi !== null) {
-    const through = goOn();
+    const through = bestHalf();
     if (!through) return plan;
     for (const id of through) bands.set(id, 1);
     plan.heats.push(...heats(semi, through, ko.semiSeries));
@@ -160,20 +171,26 @@ function buildKnockoutPlan(state: CompetitionState, groupCode: string): Knockout
   }
 
   if (finalStart !== null) {
-    const through = goOn();
-    if (!through) return plan;
-    field = through;
+    // WSA: everyone who shot the semi-final is in the final. The half is only cut once, also without a semi-final.
+    if (!wsa || semi === null) {
+      const through = bestHalf();
+      if (!through) return plan;
+      field = through;
+    }
+    if (wsa && field.length > WSA_FINAL_STEPS[0]) {
+      const through = best(WSA_FINAL_STEPS[0], lastRound);
+      if (!through) return plan;
+      field = through;
+    }
     for (let round = finalStart, band = 2; ; round++, band++) {
       for (const id of field) bands.set(id, band);
       plan.heats.push(...heats(round, ranked(field, round - 1).flat(), 1));
       if (!field.every((id) => shotIn(id, round) >= 1)) return plan;
-      if (field.length <= ko.podium) break; // that was the podium series
-      const cut = cutAt(ranked(field, round), field.length - dropCount(field.length, ko.dropPerStep, ko.podium));
-      if ("tie" in cut) {
-        plan.blocked = { stage: `cut:${round}`, group: cut.tie };
-        return plan;
-      }
-      field = cut.through;
+      const keep = nextSeries(field.length);
+      if (keep === null) break;
+      const through = best(keep, round);
+      if (!through) return plan;
+      field = through;
     }
   }
   return { ...plan, done: true };
@@ -186,6 +203,7 @@ export function competitionSchedule(state: CompetitionState): Heat[] {
     ordersByGroup: Object.fromEntries(groups.map((g) => [g.code, effectiveOrder(state, g.code)])),
     rounds: state.snapshot.competition.rounds,
     format: state.format,
+    seriesOf: (round, groupCode) => seriesIn(state, round, groupCode),
   });
   if (!state.format.knockout) return qualification;
   // The semi-finals of every group, then the finals group by group.
@@ -264,9 +282,11 @@ export function openHeats(state: CompetitionState, schedule: readonly Heat[], pr
     .filter((h) => h.open > 0);
 }
 
-/** Passes per shooter in the qualification rounds. */
-export function expectedPasses(state: CompetitionState): number {
-  return state.snapshot.competition.rounds * state.format.seriesPerRound;
+/** Passes per shooter of a group in the qualification rounds (or in the first `rounds` of them). */
+export function expectedPasses(state: CompetitionState, groupCode?: string, rounds = state.snapshot.competition.rounds): number {
+  let n = 0;
+  for (let r = 1; r <= rounds; r++) n += seriesIn(state, r, groupCode);
+  return n;
 }
 
 export interface PassColumn {
@@ -286,38 +306,39 @@ export const passLabel = (c: PassColumn, separator = " ") => [c.head, c.sub].fil
  */
 export function passColumns(state: CompetitionState, groupCode?: string): PassColumn[] {
   const { rounds } = state.snapshot.competition;
-  const { lanes, seriesPerRound, rotate, knockout } = state.format;
+  const { lanes, rotate, knockout } = state.format;
   const cols: PassColumn[] = [];
   for (let r = 1; r <= rounds; r++) {
-    for (let k = 1; k <= seriesPerRound; k++) cols.push({ round: r, knockdown: k, head: `R${r}`, sub: rotate && lanes > 1 ? `KD${k}` : `reeks ${k}` });
+    for (let k = 1; k <= seriesIn(state, r, groupCode); k++) cols.push({ round: r, knockdown: k, head: `R${r}`, sub: rotate && lanes > 1 ? `KD${k}` : `reeks ${k}` });
   }
+  const groups = (groupCode ? [groupCode] : groupsOf(state).map((g) => g.code)).filter((g) => knockoutOf(state, g));
+  if (groups.length === 0) return cols;
   const { semi, finalStart } = knockoutRounds(state);
   if (semi !== null && knockout) for (let k = 1; k <= knockout.semiSeries; k++) cols.push({ round: semi, knockdown: k, head: "HF", sub: `reeks ${k}` });
   if (finalStart !== null) {
-    const groups = groupCode ? [groupCode] : groupsOf(state).map((g) => g.code);
     const finalRounds = new Set(groups.flatMap((g) => knockoutPlan(state, g).heats.filter((h) => h.round >= finalStart).map((h) => h.round)));
     for (const r of [...finalRounds].sort((a, b) => a - b)) cols.push({ round: r, knockdown: 1, head: `F${r - finalStart + 1}`, sub: "" });
   }
   return cols;
 }
 
-/** Whether a shooter has (or had) a place on the line for this pass: knockout rounds are for those who went on. */
+/** Whether a shooter has (or had) a place on the line in this round: knockout rounds are for those who went on. */
 export function shootsPass(state: CompetitionState, entryId: string, round: number): boolean {
-  if (round <= state.snapshot.competition.rounds) return true;
   const entry = state.entries.get(entryId);
   if (!entry) return false;
-  return knockoutPlan(state, groupOfRank(state, entry.rankCode)).heats.some((h) => h.round === round && h.shooters.includes(entryId));
+  const group = groupOfRank(state, entry.rankCode);
+  if (round <= state.snapshot.competition.rounds) return seriesIn(state, round, group) > 0;
+  return knockoutPlan(state, group).heats.some((h) => h.round === round && h.shooters.includes(entryId));
 }
 
 export function standingsFor(state: CompetitionState, groupCode: string): RankStandings {
   const entries = entriesOfGroup(state, groupCode, { includeWithdrawn: true });
   const ids = new Set(entries.map((e) => e.entryId));
-  const knockout = state.format.knockout && (state.format.knockout.semifinal || state.format.knockout.final);
-  const plan = knockout ? knockoutPlan(state, groupCode) : null;
+  const plan = knockoutOf(state, groupCode) ? knockoutPlan(state, groupCode) : null;
   return rankStandings({
     entries: entries.map((e) => ({ entryId: e.entryId, withdrawn: e.withdrawn })),
     passes: [...state.passes.values()].filter((p) => ids.has(p.entryId)),
-    expectedPasses: expectedPasses(state),
+    expectedPasses: expectedPasses(state, groupCode),
     // Ties on a cut line are settled for that cut only; these settle the final standings.
     shootoffs: state.shootoffs.filter((s) => s.rankCode === groupCode && !s.stage),
     waived: state.waivedTies.filter((w) => w.rankCode === groupCode).map((w) => w.participants),
@@ -346,6 +367,13 @@ export const roundTitle = (state: CompetitionState, round: number) => {
   const name = roundName(state, round);
   return name.charAt(0).toUpperCase() + name.slice(1);
 };
+
+/**
+ * The extra series of an afkamping as a heat, so the series timer and the TV treat it like any other.
+ * Round 0: its key can't be that of a beurt of the day with the same shooters (a final duel).
+ */
+export const shootoffHeat = (groupCode: string, participants: readonly string[]): Heat =>
+  groupHeats({ round: 0, groupCode, order: participants, lanes: participants.length, series: 1, rotate: false })[0];
 
 /** Heat identity that survives re-pairing: round, group and the shooters in it. */
 export const heatKey = (heat: Heat) => `${heat.round}:${heat.groupCode}:${heat.shooters.join("+")}`;

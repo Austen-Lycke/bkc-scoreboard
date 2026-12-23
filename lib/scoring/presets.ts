@@ -54,9 +54,10 @@ export const SPANISH_FORMAT: CompetitionFormat = { lanes: 2, seriesPerRound: 2, 
 export const WSA_LANES = 15;
 
 /**
- * The WSA day: up to 15 shooters on their own frame, 2 timed series per round, Junior and adults
- * (all adult ranks together) ranked apart. Round 1 on variant 1, round 2 on variant 2, then the
- * optional semi-final and final on variant 2.
+ * The WSA day, by the WSA rulebook: up to 15 shooters on their own frame, in timed series, Junior and
+ * adults (all adult ranks together) ranked apart. Round 1 is 4 series on variant 1 for everyone, round 2
+ * is 2 series on variant 2 for the adults, then their optional semi-final and final on the plates of
+ * round 2. A tie is settled with an extra series.
  */
 export function wsaFormat(
   ranks: readonly RankDef[],
@@ -72,9 +73,15 @@ export function wsaFormat(
       { code: "junior", name: "Junior", rankCodes: sorted.filter((r) => r.isJunior).map((r) => r.code) },
       { code: "volwassenen", name: "Volwassenen", rankCodes: sorted.filter((r) => !r.isJunior).map((r) => r.code) },
     ].filter((g) => g.rankCodes.length > 0),
-    setupByRound: { "1": opts.round1 ?? WSA_V1, "2": round2 },
+    qualification: [
+      { series: 4, setup: opts.round1 ?? WSA_V1 },
+      { series: 2, setup: round2, groups: ["volwassenen"] },
+    ],
+    shootoff: "series",
     timing: { seriesSeconds: 150, recoverSeconds: 10, warmupSeconds: 300 },
     knockout: {
+      rules: "wsa",
+      groups: ["volwassenen"],
       semifinal: opts.semifinal ?? true,
       final: opts.final ?? true,
       semiSetup: round2,

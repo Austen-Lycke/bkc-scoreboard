@@ -13,10 +13,16 @@ function watchErrors(page: Page, errors: string[]) {
   });
 }
 
+/** The phase picker sits in the Menu: open it, then pick. */
+async function setPhase(page: Page, label: string) {
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByLabel("Fase").selectOption({ label });
+}
+
 async function openDemoInRound1(page: Page) {
   await page.goto("/operator/live?c=demo");
   await expect(page.getByText("Demowedstrijd · demo")).toBeVisible();
-  await page.getByLabel("Fase").selectOption({ label: "Ronde 1" });
+  await setPhase(page, "Ronde 1");
   await page.getByRole("button", { name: "Scoren", exact: true }).click();
   await expect(page.getByText("Junior · ronde 1 · beurt 1")).toBeVisible();
 }
@@ -24,9 +30,12 @@ async function openDemoInRound1(page: Page) {
 const knockdown = (page: Page, kd: number) => page.getByRole("group", { name: new RegExp(`^Knockdown ${kd}:`) });
 
 
-/** A tab, or Volgorde: the second part of Inschrijving. */
+/** A tab, Volgorde (the second part of Inschrijving), or Voorbereiden / Afronden in the Menu. */
 async function openView(page: Page, name: string) {
-  if (name === "Volgorde") {
+  if (name === "Voorbereiden" || name === "Afronden") {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name }).click();
+  } else if (name === "Volgorde") {
     await page.locator("nav").getByRole("button", { name: /^Inschrijving/ }).click();
     await page.getByRole("tab", { name: "Volgorde" }).click();
   } else await page.getByRole("button", { name, exact: false }).first().click();
@@ -156,7 +165,7 @@ test("a knockdown nobody filled in is only saved as 0 after asking", async ({ pa
 test("Einde asks on Afronden before scoring locks", async ({ page }) => {
   await openDemoInRound1(page);
   const fase = page.getByLabel("Fase");
-  const einde = { click: () => fase.selectOption({ label: "Einde" }) };
+  const einde = { click: () => setPhase(page, "Einde") };
 
   await einde.click();
   await expect(page.getByRole("heading", { name: "Afronden" })).toBeVisible();
@@ -166,7 +175,7 @@ test("Einde asks on Afronden before scoring locks", async ({ page }) => {
   // Leaving the tab drops the question; scoring still works.
   await page.getByRole("button", { name: "Scoren", exact: true }).click();
   await expect(page.getByRole("button", { name: "Opslaan & wisselen" })).toBeEnabled();
-  await page.getByRole("button", { name: "Afronden" }).click();
+  await openView(page, "Afronden");
   await expect(page.getByText("Toch beëindigen?")).toHaveCount(0);
 
   await einde.click();
@@ -203,7 +212,7 @@ test("the TV afkamping keeps five tied shooters and their plates inside their ca
   await shootRound();
   await expect(page.getByText("Alle beurten zijn geschoten")).toBeVisible();
 
-  await page.getByLabel("Fase").selectOption({ label: "Afkamping" });
+  await setPhase(page, "Afkamping");
   await page.getByRole("button", { name: /^Afkamping/ }).click();
   const card = page
     .locator("main div")
@@ -262,9 +271,9 @@ test("on a touchscreen every operator control is at least 44px", async ({ page, 
 test("the screen shows only what the day needs", async ({ page }) => {
   await openDemoInRound1(page);
   const nav = page.locator("nav");
-  // No tie yet: no Afkamping tab. Voorbereiden sits behind the ⚙.
+  // No tie yet: no Afkamping tab. Voorbereiden and Afronden sit in the Menu.
   await expect(nav.getByRole("button", { name: /^Afkamping/ })).toHaveCount(0);
-  await expect(nav.getByRole("button")).toHaveCount(4);
+  await expect(nav.getByRole("button")).toHaveCount(3);
 
   // The order is automatic: the arrows only come with "Aanpassen".
   await openView(page, "Volgorde");
@@ -274,7 +283,7 @@ test("the screen shows only what the day needs", async ({ page }) => {
   await page.getByRole("button", { name: "Klaar" }).click();
 
   // The break counts down on the TV right away.
-  await page.getByLabel("Fase").selectOption({ label: "Pauze" });
+  await setPhase(page, "Pauze");
   await expect(page.getByText("Pauzetimer op TV")).toBeVisible();
-  await expect(nav.getByText(/^(10:00|9:59|9:58)$/)).toBeVisible();
+  await expect(page.getByText(/^(10:00|9:59|9:58)$/)).toBeVisible();
 });

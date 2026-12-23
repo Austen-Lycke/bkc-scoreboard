@@ -7,6 +7,7 @@ const sameSet = (a: readonly string[], b: readonly string[]) => {
 };
 
 export function iterationScore(it: ShootoffIteration, entryId: string): number {
+  if (it.scores) return it.scores[entryId] ?? 0;
   const hits = it.results[entryId] ?? [];
   return it.calls.reduce((sum, call, i) => (hits[i] ? sum + call.points : sum), 0);
 }
